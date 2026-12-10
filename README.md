@@ -1,0 +1,51 @@
+# dsh-ones
+
+DeepSeek Harness（DSH）的 ONES 面板插件：在侧栏里回答「ONES 里我手头有什么、进展到哪了」，并且能直接在工作项上流转状态。
+
+- 读：我负责的 / 我创建的 / 任意负责人或状态筛选 / 标题搜索，工作项详情（描述、评论、可用流转）
+- 写：只做**状态流转**，终态（Done / Canceled）在面板内二次确认，缺必填字段时就地填
+- 引用：一条格式化的引用文本（key + 标题 + 状态 + 负责人 + ONES 链接），可粘贴到对话里
+- 其他写入（新建、改标题、改负责人、评论、工时）不做面板 UI，交给同一 bundle 注册的 ONES MCP 工具
+
+## 安装
+
+```bash
+# 本机目录即源码目录，link 安装
+dsh plugin install /path/to/dsh-ones
+```
+
+安装后：侧栏出现 **ONES**，设置 → 插件里出现 `dsh-ones`（面板）和 `ones-mcp`（MCP 服务）两行。
+
+## 配置
+
+1. **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌 生成，然后在面板里点「设置 Key」粘贴。Key 存在 DSH 凭据库（`ones/api-key`），面板、MCP、CLI 共用这一份；也可以用环境变量 `DSH_ONES_API_KEY` 提供（只读，面板不能改）。
+2. **工程**：默认 `L2Lt9J6g` / `QJv9kdXfXdJAEwwr`（平凯云 DM），可在插件设置里改 `teamId` / `projectId`。
+
+## 数据通道
+
+面板走 ONES OpenAPI（`/openapi/v2/*`），MCP 走 `https://sz.ones.cn/mcp`（streamable-http + OAuth），两条路并列注册、互不依赖：面板挂了不影响 MCP 工具。请求全部由宿主进程发出（Bearer token 不出主进程），浏览器只访问本地 `/api/dsh-ones/*`。
+
+## 状态流转
+
+状态只能通过工作流变更：面板先取该工作项的可用工作流，按钮文案用的是**目标状态**（不是工作流名），点击后 `executeWorkflow`。若返回 `MissingRequiredFields`，面板就地列出必填字段（选项类会给下拉，其余手工输入），填好再提交。终态需要再点一次确认。
+
+ONESQL 的写法、字段 UUID 和踩过的坑见 [docs/onesql.md](docs/onesql.md)。
+
+## 开发
+
+纯 JS，无构建步骤。宿主半边 `lib/index.js` 是普通 ESM 模块；浏览器半边 `lib/client.js` 由客户端加载器包装：
+
+```js
+window.__ModuleLoader__.load({
+  id: "dsh-ones",
+  factory: (require) => {
+    const react = require("react");
+    const exports = { inject: ["slots"], apply };
+    return exports;
+  },
+});
+```
+
+- 样式只用主题 token（`--dsw-alias-*`），不写字面色值，跟随亮/暗主题
+- 文案内联中英字典，`navigator.language` 以 `zh` 开头用中文
+- 面板不注册 `settings` slot：那一槽位每个插件只有一个，留给更长表单的插件；本插件靠侧栏面板 + 设置页的插件行

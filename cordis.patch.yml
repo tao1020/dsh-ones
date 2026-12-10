@@ -1,0 +1,17 @@
+- insert:
+    - id: ones-mcp
+      name: '@deepseek-ai/dsh-mcp-manager/server'
+      config:
+        serverName: ones
+        transport: streamable-http
+        url: https://sz.ones.cn/mcp
+        oauth:
+          credentialKey: mcp-client/ones
+          scope: 'read:account:user read:project:issue read:project:issueComment read:project:issueField read:project:issueType read:project:member read:project:project read:project:workhour read:wiki:page read:wiki:space create:project:issue create:project:issueComment create:project:workhour update:project:issue update:project:issueComment update:project:workhour'
+        toolCallTimeoutMs: 90000
+    - id: ones-panel
+      name: dsh-ones
+      config:
+        baseUrl: https://sz.ones.cn
+        teamId: L2Lt9J6g
+        projectId: QJv9kdXfXdJAEwwr
