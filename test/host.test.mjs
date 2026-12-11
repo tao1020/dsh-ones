@@ -136,7 +136,7 @@ globalThis.fetch = async (url, init) => {
     return respond(rows)
   }
   if (p === '/openapi/v2/project/issues/G4CMheMhXTUBJpxK' && !u.searchParams.get('action')) {
-    return ok({ item: { uuid: 'G4CMheMhXTUBJpxK', display_id: 'DM-686', field001: { value: '平凯云需求A' }, status: { uuid: 'LWNg9fFx', name: 'TODO' }, field004: { uuid: 'u1', name: '黄少涛' }, description: '<!--version:3--><!doctype html><ones-editor-doc data-source="x"><p>第一行</p><p>第二行</p></ones-editor-doc>' } })
+    return ok({ item: { uuid: 'G4CMheMhXTUBJpxK', display_id: 'DM-686', field001: { value: '平凯云需求A' }, status: { uuid: 'LWNg9fFx', name: 'TODO' }, field004: { uuid: 'u1', name: '黄少涛' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img src="https://sz.ones.cn/x"><p>第一行 <a href="https://github.com/pingkaicloud/dbaas-ui/pull/266">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>' } })
   }
   if (p === '/openapi/v2/project/issues/G4CMheMhXTUBJpxK/comments') {
     return ok({ items: [{ item: { uuid: 'c1', owner: { name: '刘恒' }, text: '<p>已确认</p>', created: 1765000500000 } }] })
@@ -213,7 +213,17 @@ assert.match(allQueries(), /uid\(field005\) IN \(uid\('LWNg9fFx'\), uid\('3E9ASx
 
 const detail = await request('detail', { id: 'G4CMheMhXTUBJpxK' })
 assert.equal(detail.body.issue.title, '平凯云需求A')
-assert.equal(detail.body.issue.description, '第一行\n第二行', 'html converted to text')
+assert.match(detail.body.issue.descriptionHtml, /<p>第一行 <a href="https:\/\/github\.com\/pingkaicloud\/dbaas-ui\/pull\/266" target="_blank"/)
+assert.match(detail.body.issue.descriptionHtml, /\[图片\]/, 'images become a placeholder')
+assert.ok(!/javascript:/i.test(detail.body.issue.descriptionHtml), 'javascript: hrefs are dropped')
+assert.ok(!/script/i.test(detail.body.issue.descriptionHtml), 'script tags and their content are dropped')
+assert.ok(detail.body.issue.hasImage, 'hasImage flag set')
+assert.match(
+  detail.body.issue.descriptionHtml,
+  /<a href="https:\/\/github\.com\/tao1020\/dsh-ones\/releases\/tag\/v0\.3\.0" target="_blank"[^>]*>https:\/\/github\.com\/tao1020\/dsh-ones\/releases\/tag\/v0\.3\.0<\/a>/,
+  'bare url becomes a link',
+)
+assert.ok(!/<a[^>]*>[^<]*<a/.test(detail.body.issue.descriptionHtml), 'no nested anchors')
 assert.match(detail.body.issue.url, /issue\/G4CMheMhXTUBJpxK$/)
 assert.equal(detail.body.comments[0].author, '刘恒')
 assert.equal(detail.body.comments[0].text, '已确认')
