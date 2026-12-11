@@ -129,3 +129,8 @@ assert.match(source, /owners: current\.owners/, 'list request forwards the owner
 assert.doesNotMatch(source, /^\s*owner: current\.owner,/m, 'no stale single-owner field in the list payload')
 
 console.log('ALL CLIENT CHECKS PASSED')
+
+// 回归守卫：客户端请求体必须用宿主认识的 createdFrom / createdTo 键名。
+assert.match(source, /createdFrom: bounds\.from/, 'client sends createdFrom to host')
+assert.match(source, /createdTo: bounds\.to/, 'client sends createdTo to host')
+assert.ok(!/\{\.\.\.\(rangeBounds\(/.test(source), 'do not spread rangeBounds result directly')
