@@ -187,6 +187,7 @@ assert.match(multiOwner.body.query, /uid\(field004\) IN \(uid\('u1'\), uid\('u2'
 assert.deepEqual(listed.body.items[0].moduleNames, ['全局管控面'])
 assert.deepEqual(listed.body.items[0].releaseNames, ['release-20261208'])
 assert.deepEqual(listed.body.items[0].releaseIds, ['R1'])
+assert.match(listed.body.items[0].url, /issue\/G4CMheMhXTUBJpxK$/, 'list items carry detail url for copy reference')
 const byModule = await request('list', { modules: ['HE1USqBn'] })
 assert.equal(byModule.body.items.length, 1)
 assert.equal(byModule.body.items[0].key, 'DM-686')
