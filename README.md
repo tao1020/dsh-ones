@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
 });
 ```
 
+- 测试：`npm test`（宿主半边纯 Node；客户端渲染检查需要 react，`DSH_TEST_MODULES=/path/to/node_modules npm test`）
 - 样式只用主题 token（`--dsw-alias-*`），不写字面色值，跟随亮/暗主题
 - 文案内联中英字典，`navigator.language` 以 `zh` 开头用中文
 - 面板不注册 `settings` slot：那一槽位每个插件只有一个，留给更长表单的插件；本插件靠侧栏面板 + 设置页的插件行
