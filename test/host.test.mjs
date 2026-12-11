@@ -221,6 +221,10 @@ assert.deepEqual(detail.body.workflows.map((w) => w.endName), ['In Dev', 'CANCEL
 assert.deepEqual(detail.body.issue.releaseNames, ['release-20261215'], 'detail merges release links')
 assert.deepEqual(detail.body.issue.moduleNames, ['全局管控面'], 'detail merges modules')
 
+const ranged = await request('list', { createdFrom: 1764547200000, createdTo: 1767225599999 })
+assert.match(ranged.body.query, /field010 >= 1764547200000/, 'lower time bound pushed into ONESQL')
+assert.match(ranged.body.query, /field010 <= 1767225599999/, 'upper time bound pushed into ONESQL')
+
 const moved = await request('transition', { id: 'G4CMheMhXTUBJpxK', workflowId: 'TU3yYg6H' })
 assert.equal(moved.body.ok, true)
 
