@@ -1,6 +1,6 @@
 {
   "name": "dsh-ones",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "ONES 工作项面板与 MCP 集成 for DeepSeek Harness",
