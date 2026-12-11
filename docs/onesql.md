@@ -67,7 +67,11 @@ LIMIT 1000, 1000
 | `field007` | 工作项类型 |
 | `field010` | 创建时间（毫秒时间戳） |
 | `field012` | 优先级 |
+| `field037` | 关联发布（`publish_Version`，数组 `[{releaseName, releaseUuid}]`） |
 | `field016` | 描述（富文本 `<ones-editor-doc>`，需转纯文本） |
+
+> 详情接口 `GET /project/issues/{id}` 不返回自定义字段（`fieldValues` 为空），模块与关联发布要用一条
+> `SELECT … FROM issue WHERE uuid = '{id}'` 的 ONESQL 补齐；多个模块/发布是数组。
 
 工程 `QJv9kdXfXdJAEwwr`（key `DM`），团队 `L2Lt9J6g`。面板只用四类：需求 `D1dvpJoD`、
 缺陷 `AeZLDR19`、子任务 `NvKw55ry`、发布 `GhRQ9TVb`（史诗 `J1A1tKCD` 和各类 xxx缺陷 不进列表）。

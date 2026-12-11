@@ -105,6 +105,14 @@ globalThis.fetch = async (url, init) => {
     // and a field alias lands INSIDE that field's object.
     const respond = (rows) => new Response(JSON.stringify({ result: 'SUCCESS', error_code: '', data: { data: rows } }), { status: 200 })
     const query = JSON.parse(init.body).query
+    const single = (query.match(/WHERE uuid = '([^']+)'/) ?? [])[1]
+    if (single) {
+      return respond([
+        { type: 'item', item: { uuid: single, display_id: 'DM-882', title: 'severless events功能接入',
+          field054: [{ moduleUuid: 'HE1USqBn', moduleName: '全局管控面' }],
+          field037: [{ releaseName: 'release-20261215', releaseUuid: 'R2' }] } },
+      ])
+    }
     const type = (query.match(/field007\) = uid\('([^']+)'\)/) ?? [])[1]
     if (!type) {
       return respond([
@@ -115,7 +123,7 @@ globalThis.fetch = async (url, init) => {
     }
     if (type !== 'D1dvpJoD') return respond([])
     const rows = [
-      { type: 'item', item: { uuid: 'G4CMheMhXTUBJpxK', display_id: 'DM-686', title: '平凯云需求A', field005: { status: 'TODO' }, field004: { assignee: '黄少涛', ownerUuid: 'u1' }, field007: { typeName: '需求' }, field012: { priority: '普通' }, field054: [{ moduleUuid: 'HE1USqBn', moduleName: '全局管控面' }], created: 1765000000000 } },
+      { type: 'item', item: { uuid: 'G4CMheMhXTUBJpxK', display_id: 'DM-686', title: '平凯云需求A', field005: { status: 'TODO' }, field004: { assignee: '黄少涛', ownerUuid: 'u1' }, field007: { typeName: '需求' }, field012: { priority: '普通' }, field054: [{ moduleUuid: 'HE1USqBn', moduleName: '全局管控面' }], field037: [{ releaseName: 'release-20261208', releaseUuid: 'R1' }], created: 1765000000000 } },
       { type: 'item', item: { uuid: '9kX2WvRgn4nfE5vd', display_id: 'DM-738', title: '平凯云需求B', field005: { status: 'Done' }, field004: { assignee: '徐建华', ownerUuid: 'u2' }, field007: { typeName: '需求' }, field054: [{ moduleUuid: 'AUPwQaro', moduleName: '运营' }], created: 1764000000000 } },
     ]
     const wanted = [...query.matchAll(/uid\('([^']+)'\)/g)].map((m) => m[1])
@@ -177,6 +185,8 @@ const multiOwner = calls.find((call) => call.url.includes('/onesql/query'))
 assert.ok(multiOwner, 'multi-owner query issued')
 assert.match(multiOwner.body.query, /uid\(field004\) IN \(uid\('u1'\), uid\('u2'\)\)/)
 assert.deepEqual(listed.body.items[0].moduleNames, ['全局管控面'])
+assert.deepEqual(listed.body.items[0].releaseNames, ['release-20261208'])
+assert.deepEqual(listed.body.items[0].releaseIds, ['R1'])
 const byModule = await request('list', { modules: ['HE1USqBn'] })
 assert.equal(byModule.body.items.length, 1)
 assert.equal(byModule.body.items[0].key, 'DM-686')
@@ -207,6 +217,8 @@ assert.match(detail.body.issue.url, /issue\/G4CMheMhXTUBJpxK$/)
 assert.equal(detail.body.comments[0].author, '刘恒')
 assert.equal(detail.body.comments[0].text, '已确认')
 assert.deepEqual(detail.body.workflows.map((w) => w.endName), ['In Dev', 'CANCELED'])
+assert.deepEqual(detail.body.issue.releaseNames, ['release-20261215'], 'detail merges release links')
+assert.deepEqual(detail.body.issue.moduleNames, ['全局管控面'], 'detail merges modules')
 
 const moved = await request('transition', { id: 'G4CMheMhXTUBJpxK', workflowId: 'TU3yYg6H' })
 assert.equal(moved.body.ok, true)
