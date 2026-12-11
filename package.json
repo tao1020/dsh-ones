@@ -36,5 +36,10 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tao1020/dsh-ones.git"
+  },
+  "homepage": "https://github.com/tao1020/dsh-ones#readme"
 }
