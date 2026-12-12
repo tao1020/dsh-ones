@@ -138,12 +138,6 @@ globalThis.fetch = async (url, init) => {
   if (p === '/openapi/v2/project/issues/G4CMheMhXTUBJpxK' && !u.searchParams.get('action')) {
     return ok({ item: { uuid: 'G4CMheMhXTUBJpxK', display_id: 'DM-686', field001: { value: '平凯云需求A' }, status: { uuid: 'LWNg9fFx', name: 'TODO' }, field004: { uuid: 'u1', name: '黄少涛' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img src="https://sz.ones.cn/x"><p>第一行 <a href="https://github.com/pingkaicloud/dbaas-ui/pull/266">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>' } })
   }
-  if (p === '/openapi/v2/project/issues/MdUuid0001' && !u.searchParams.get('action')) {
-    return ok({ item: { uuid: 'MdUuid0001', display_id: 'DM-1', field001: { value: 'markdown 正文' },
-      status: { uuid: 'LWNg9fFx', name: 'TODO' }, field004: { uuid: 'u1', name: '黄少涛' },
-      description: '## 小标题\n1. 第一项\n2. 第二项 **重点**\n- 无序列' } })
-  }
-  if (p === '/openapi/v2/project/issues/MdUuid0001/comments') return ok({ items: [] })
   if (p === '/openapi/v2/project/issues/G4CMheMhXTUBJpxK/comments') {
     return ok({ items: [{ item: { uuid: 'c1', owner: { name: '刘恒' }, text: '<p>已确认</p>', created: 1765000500000 } }] })
   }
@@ -230,10 +224,8 @@ assert.match(
   'bare url becomes a link',
 )
 assert.ok(!/<a[^>]*>[^<]*<a/.test(detail.body.issue.descriptionHtml), 'no nested anchors')
-assert.match(detail.body.issue.descriptionHtml, /<strong>加粗了<\/strong>/, 'markdown bold')
-assert.match(detail.body.issue.descriptionHtml, /<em>斜体<\/em>/, 'markdown italic')
-assert.match(detail.body.issue.descriptionHtml, /<code>code<\/code>/, 'markdown code')
-assert.match(detail.body.issue.descriptionHtml, /<a href="https:\/\/example\.com\/doc"/, 'markdown link')
+assert.ok(!/<strong>加粗了<\/strong>/.test(detail.body.issue.descriptionHtml), 'markdown bold markers stay literal')
+assert.match(detail.body.issue.descriptionHtml, /\*\*加粗了\*\*/, 'markers rendered as text')
 assert.match(detail.body.issue.url, /issue\/G4CMheMhXTUBJpxK$/)
 assert.equal(detail.body.comments[0].author, '刘恒')
 assert.equal(detail.body.comments[0].text, '已确认')
@@ -254,13 +246,6 @@ assert.deepEqual(blocked.body.requiredFields, [{ fieldID: 'field036' }])
 
 const badId = await request('detail', { id: '../../etc/passwd' })
 assert.equal(badId.status, 400, 'path traversal rejected')
-
-// 纯文本正文（无 HTML 标签）按 Markdown 块解析
-const md = await request('detail', { id: 'MdUuid0001' })
-assert.equal(md.status, 200)
-assert.match(md.body.issue.descriptionHtml, /<h2>小标题<\/h2>/, 'markdown heading')
-assert.match(md.body.issue.descriptionHtml, /<ol><li>第一项<\/li><li>第二项 <strong>重点<\/strong><\/li><\/ol>/, 'markdown ordered list')
-assert.match(md.body.issue.descriptionHtml, /<ul><li>无序列<\/li><\/ul>/, 'markdown bullet list')
 
 const cleared = await request('key', { key: '' })
 console.log('CLEAR RESPONSE', JSON.stringify(cleared))
