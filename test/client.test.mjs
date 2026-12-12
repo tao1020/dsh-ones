@@ -128,6 +128,12 @@ const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf
 assert.match(source, /owners: current\.owners/, 'list request forwards the owners array')
 assert.doesNotMatch(source, /^\s*owner: current\.owner,/m, 'no stale single-owner field in the list payload')
 
+// 回归守卫：列表缓存必须按筛选条件分桶，并且内容没变时不重绘（否则每次打开面板都会闪一下）
+assert.match(source, /LIST_CACHE_KEY/, 'list cache key present')
+assert.match(source, /function filterSignature/, 'cache keyed by filters')
+assert.match(source, /cached\.signature !== nextSignature/, 'skips re-render when the fresh result matches the cache')
+assert.match(source, /function clearListCache/, 'cache can be invalidated after a status change')
+
 console.log('ALL CLIENT CHECKS PASSED')
 
 // 回归守卫：客户端请求体必须用宿主认识的 createdFrom / createdTo 键名。
