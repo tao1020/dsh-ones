@@ -13,5 +13,7 @@
       name: dsh-ones
       config:
         baseUrl: https://ones.example.com
-        teamId: team-test
-        projectId: project-test
+        teamId: your-team-id
+        projectId: your-project-id
+        projectKey: your-project-key
+        issueTypeIds: []

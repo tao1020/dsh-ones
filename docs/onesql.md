@@ -1,4 +1,4 @@
-# ONES OpenAPI / ONESQL 备忘（ones.example.com，实测）
+# ONES OpenAPI / ONESQL 备忘（实测）
 
 只记录**在真实 ONES 工程上联网验证过**的写法和坑（2026-12-10 用个人 API Key 实测）。
 插件 `lib/index.js` 的实现与这里逐条对应；改查询前先照这里的实测结果，不要凭文档猜。
@@ -37,9 +37,9 @@ SELECT uuid, display_id, field001 as title, field005.name as status,
        field004.name as assignee, field004.uuid as ownerUuid,
        field007.name as typeName, field012.name as priority, field010 as created
 FROM issue
-WHERE uid(field006) = uid('project-test')
-  AND uid(field007) = uid('type-req')
-  AND uid(field005) IN (uid('status-todo'), uid('status-in-dev'))
+WHERE uid(field006) = uid('<project-id>')
+  AND uid(field007) = uid('<issue-type-id>')
+  AND uid(field005) IN (uid('<status-id-1>'), uid('<status-id-2>'))
   AND uid(field004) = currentUser()
   AND field001 ~ '登录'
 ORDER BY field010 DESC
@@ -73,8 +73,9 @@ LIMIT 1000, 1000
 > 详情接口 `GET /project/issues/{id}` 不返回自定义字段（`fieldValues` 为空），模块与关联发布要用一条
 > `SELECT … FROM issue WHERE uuid = '{id}'` 的 ONESQL 补齐；多个模块/发布是数组。
 
-工程 `project-test`（key `your-project-key`），团队 `team-test`。面板只用四类：需求 `type-req`、
-缺陷 `type-bug`、子任务 `type-subtask`、发布 `type-release`（史诗 `type-epic` 和各类 xxx缺陷 不进列表）。
+工作项类型 UUID 随工程不同，由 `/project/issueTypes` 获取。面板默认使用该工程返回的全部类型；
+需要固定展示范围时，在插件设置 `issueTypeIds` 里配置要保留的类型 UUID。史诗、各类缺陷等是否进入
+列表，同样由这个配置决定。
 
 ## 写接口
 

@@ -36,7 +36,13 @@ const ctx = {
   },
 }
 
-apply(ctx, {})
+apply(ctx, {
+  baseUrl: 'https://ones.example.com',
+  teamId: 'team-test',
+  projectId: 'project-test',
+  projectKey: 'PROJ',
+  issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
+})
 
 const PATHS = {
   status: '/api/dsh-ones/status',
@@ -95,8 +101,8 @@ globalThis.fetch = async (url, init) => {
   if (p === '/openapi/v2/project/issueStatuses') {
     const type = u.searchParams.get('issueTypeID')
     const table = {
-      type-req: [['status-todo', 'TODO'], ['status-in-dev', 'In Dev'], ['status-ready', 'READY FOR RELEASE'], ['status-done', 'Done'], ['status-canceled', 'CANCELED']],
-      type-bug: [['bug-todo', 'TODO'], ['bug-done', 'Done']],
+      'type-req': [['status-todo', 'TODO'], ['status-in-dev', 'In Dev'], ['status-ready', 'READY FOR RELEASE'], ['status-done', 'Done'], ['status-canceled', 'CANCELED']],
+      'type-bug': [['bug-todo', 'TODO'], ['bug-done', 'Done']],
     }
     return ok({ items: (table[type] ?? [['x', 'TODO']]).map(([id, name]) => ({ item: { id, name } })) })
   }
@@ -168,7 +174,7 @@ assert.ok(calls[0].url.startsWith('https://ones.example.com/openapi/v2/project/p
 
 const meta = await request('meta')
 assert.deepEqual(meta.body.types.map((x) => x.name), ['需求', '缺陷', '子任务', '发布'], 'epic filtered out')
-assert.equal(meta.body.statusesByType.type-req.length, 5)
+assert.equal(meta.body.statusesByType['type-req'].length, 5)
 
 const listed = await request('list', { types: [], includeClosed: false })
 assert.equal(listed.body.items.length, 1, 'Done filtered out by default')

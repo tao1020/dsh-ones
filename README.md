@@ -2,7 +2,7 @@
 
 DeepSeek Harness（DSH）的 ONES 面板插件：在侧栏里回答「ONES 里我手头有什么、进展到哪了」，并且能直接在工作项上流转状态。
 
-- 右键列表行（或详情里的「复制引用」）复制一条引用：`[ONES 工作项 PROJ-797] 标题 — 状态 … — 详情 https://…（引用自 dsh-ones 面板）`，粘给 agent 就能认出是哪个工作项。
+- 右键列表行（或详情里的「复制引用」）复制一条引用：`[ONES 工作项 PROJ-123] 标题 — 状态 … — 详情 https://…（引用自 dsh-ones 面板）`，粘给 agent 就能认出是哪个工作项。
 - 读：列表列 = 编号 / 标题（带模块标签）/ 状态 / 关联发布 / 负责人 / 创建；类型 chips + 搜索框，加三个**多选**筛选（状态按类型分组、负责人、模块，均带工作项数量）和范围（全部/我负责的/我创建的）+「含已关闭」开关；表格化的列表（编号 / 标题 / 状态 / 负责人 / 创建，标题后带模块标签）；工作项详情（描述、评论、可用流转）
 - 记忆：筛选条件存在浏览器 localStorage，离开面板或切会话再回来保持上次的选择
 - 本地缓存：列表与详情按筛选条件缓存在 localStorage（列表 7 天、详情 10 分钟），打开先出上次结果、同时后台核对，内容没变就不重绘
@@ -22,11 +22,11 @@ dsh plugin install /path/to/dsh-ones
 ## 配置
 
 1. **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌 生成，然后在面板里点「设置 Key」粘贴。Key 存在 DSH 凭据库（`ones/api-key`），面板、MCP、CLI 共用这一份；也可以用环境变量 `DSH_ONES_API_KEY` 提供（只读，面板不能改）。
-2. **工程**：默认 `team-test` / `project-test`（示例工程），可在插件设置里改 `teamId` / `projectId`。
+2. **连接配置**：在插件设置里填写 `baseUrl`（你的 ONES 地址）、`teamId`、`projectId`，需要网页链接时再填 `projectKey`；可用 `issueTypeIds` 限定展示的工作项类型，留空则使用工程返回的全部类型。仓库不带任何真实团队、工程或域名默认值。
 
 ## 数据通道
 
-面板走 ONES OpenAPI（`/openapi/v2/*`），MCP 走 `https://ones.example.com/mcp`（streamable-http + OAuth），两条路并列注册、互不依赖：面板挂了不影响 MCP 工具。请求全部由宿主进程发出（Bearer token 不出主进程），浏览器只访问本地 `/api/dsh-ones/*`。
+面板走 ONES OpenAPI（`/openapi/v2/*`），MCP 走配置中 ONES 地址下的 `/mcp`（streamable-http + OAuth），两条路并列注册、互不依赖：面板挂了不影响 MCP 工具。请求全部由宿主进程发出（Bearer token 不出主进程），浏览器只访问本地 `/api/dsh-ones/*`。
 
 ## 状态流转
 
