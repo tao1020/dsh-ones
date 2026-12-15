@@ -92,6 +92,66 @@ assert.match(panel, /搜索标题/, 'search field renders')
 assert.match(panel, /--dsw-alias-label-primary/, 'theme tokens are used, not literal colors')
 assert.doesNotMatch(panel, /#[0-9a-fA-F]{6}/, 'no hardcoded hex colors in markup')
 assert.match(panel, /list|空/, 'list area renders')
+assert.match(panel, />设置<\/button>/, 'settings button renders with new label')
+
+// Key 已配置但连接配置缺失时，直接展示设置视图而不是空白报错
+const settings = renderToStaticMarkup(
+  react.createElement(main.component, {
+    initialInfo: {
+      configured: true,
+      masked: 'abc••••7890',
+      baseUrl: '',
+      teamId: '',
+      projectId: '',
+      projectKey: '',
+      connectionConfigured: false,
+    },
+  }),
+)
+assert.match(settings, /dso-keyform/, 'settings view renders')
+assert.match(settings, /dso-settings-head/, 'settings header renders')
+assert.match(settings, />设置<\/h3>/, 'settings title renders')
+assert.match(settings, /连接配置/, 'connection section renders')
+assert.match(settings, /API Key/, 'api key section still renders')
+assert.match(settings, /ONES 地址/, 'baseUrl field renders')
+assert.match(settings, /团队 ID/, 'teamId field renders')
+assert.match(settings, /工程 ID/, 'projectId field renders')
+assert.match(settings, /工程标识（可选）/, 'projectKey field renders')
+assert.match(settings, /保存连接/, 'save connection button renders')
+assert.match(settings, /abc••••7890/, 'masked key still shown')
+assert.match(settings, /清除 Key/, 'clear key button still available')
+assert.doesNotMatch(settings, /#[0-9a-fA-F]{6}/, 'settings view uses theme tokens only')
+
+// 每个配置项都有独立的右侧圆圈问号与说明，hover / 点击展开由样式和状态共同实现
+assert.equal((settings.match(/class="dso-help-btn"/g) ?? []).length, 5, 'one help toggle per settings item')
+assert.equal((settings.match(/\?<\/button>/g) ?? []).length, 5, 'each help toggle shows a question mark')
+assert.match(settings, /aria-label="说明"/, 'help button has an accessible label')
+assert.match(settings, /aria-expanded="false"/, 'help starts collapsed')
+assert.match(settings, /ONES 服务地址，例如 https:\/\/ones\.example\.com/, 'baseUrl help text renders')
+assert.match(settings, /ONES 团队 ID（UUID）/, 'teamId help text renders')
+assert.match(settings, /ONES 工程 ID（UUID）/, 'projectId help text renders')
+assert.match(settings, /网页链接里的工程标识（如 PROJ）/, 'projectKey help text renders')
+assert.match(settings, /role="tooltip"/, 'help popup is marked as tooltip')
+
+// 未配置 Key 时连接配置字段预填当前有效值
+const prefilled = renderToStaticMarkup(
+  react.createElement(main.component, {
+    initialInfo: {
+      configured: false,
+      masked: null,
+      baseUrl: 'https://ones.example.com',
+      teamId: 'team-test',
+      projectId: 'project-test',
+      projectKey: 'PROJ',
+      connectionConfigured: true,
+    },
+  }),
+)
+assert.match(prefilled, /value="https:\/\/ones\.example\.com"/, 'baseUrl prefilled')
+assert.match(prefilled, /value="team-test"/, 'teamId prefilled')
+assert.match(prefilled, /value="project-test"/, 'projectId prefilled')
+assert.match(prefilled, /value="PROJ"/, 'projectKey prefilled')
+assert.match(prefilled, /保存并测试/, 'key save button still renders')
 
 // English locale path
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true, writable: true })
@@ -121,7 +181,30 @@ enMod.apply({
 })
 const enPanel = renderToStaticMarkup(react.createElement(enRegs[1].component))
 assert.match(enPanel, /ONES work items/, 'english copy used for en-US')
+assert.match(enPanel, />Settings<\/button>/, 'english settings button label')
 assert.equal(enRegs[0].definition.label(), 'ONES')
+
+const enSettings = renderToStaticMarkup(
+  react.createElement(enRegs[1].component, {
+    initialInfo: {
+      configured: true,
+      masked: 'abc••••7890',
+      baseUrl: '',
+      teamId: '',
+      projectId: '',
+      projectKey: '',
+      connectionConfigured: false,
+    },
+  }),
+)
+assert.match(enSettings, />Settings<\/h3>/, 'english settings title')
+assert.match(enSettings, /Connection/, 'english connection section')
+assert.match(enSettings, /ONES URL/, 'english baseUrl label')
+assert.match(enSettings, /Team ID/, 'english teamId label')
+assert.match(enSettings, /Project ID/, 'english projectId label')
+assert.match(enSettings, /Project key \(optional\)/, 'english projectKey label')
+assert.match(enSettings, /Save connection/, 'english save button')
+assert.match(enSettings, /aria-label="Help"/, 'english help label')
 
 // 回归守卫：列表请求必须转发多选负责人（曾经漏传 owners，导致筛选看起来没生效）
 const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
@@ -133,6 +216,12 @@ assert.match(source, /LIST_CACHE_KEY/, 'list cache key present')
 assert.match(source, /function filterSignature/, 'cache keyed by filters')
 assert.match(source, /cached\.signature !== nextSignature/, 'skips re-render when the fresh result matches the cache')
 assert.match(source, /function clearListCache/, 'cache can be invalidated after a status change')
+
+// 设置视图：保存走 config 路由，问号提示支持 hover 与点击
+assert.match(source, /call\('config',/, 'settings save posts to config route')
+assert.match(source, /\.dso-help:hover \.dso-help-pop/, 'help opens on hover')
+assert.match(source, /onClick: \(\) => setOpen\(\(value\) => !value\)/, 'help toggles on click')
+assert.match(source, /t\('settings'\)/, 'settings label comes from the dictionary')
 
 console.log('ALL CLIENT CHECKS PASSED')
 

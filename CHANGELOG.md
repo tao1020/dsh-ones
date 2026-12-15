@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 — 2026-12-15
+
+- **连接配置可直接在面板「设置」里修改**。保存到凭据库 `ones/config`（不写配置文件），有 API Key 时先只读校验再保存；profile 插件 config 仍作为默认值，保存值覆盖默认值并在下一次请求立即生效，同时清空元数据/筛选项缓存。
+- 面板右上角按钮改为「设置」/Settings，Key 区下方新增紧凑的连接配置表单，每项说明收进右侧圆圈问号（hover 或点击展开）；Key 已配置但连接配置缺失时也直接显示设置视图。
+- `status` 路由补充 `projectKey` 与 `connectionConfigured`，保持原有 `configured` / `masked` / `baseUrl` / `teamId` / `projectId` 字段兼容。
+
 ## 0.10.0 — 2026-12-12
 
 - **本地缓存，打开不再闪**。列表和详情都按筛选条件写进 `localStorage`（`dsh-ones.list-cache.v1` 只留最近 6 组，列表 7 天过期、详情 10 分钟过期）。

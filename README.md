@@ -21,8 +21,9 @@ dsh plugin install /path/to/dsh-ones
 
 ## 配置
 
-1. **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌 生成，然后在面板里点「设置 Key」粘贴。Key 存在 DSH 凭据库（`ones/api-key`），面板、MCP、CLI 共用这一份；也可以用环境变量 `DSH_ONES_API_KEY` 提供（只读，面板不能改）。
-2. **连接配置**：在插件设置里填写 `baseUrl`（你的 ONES 地址）、`teamId`、`projectId`，需要网页链接时再填 `projectKey`；可用 `issueTypeIds` 限定展示的工作项类型，留空则使用工程返回的全部类型。仓库不带任何真实团队、工程或域名默认值。
+1. **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌 生成，然后在面板里点「设置」粘贴。Key 存在 DSH 凭据库（`ones/api-key`），面板、MCP、CLI 共用这一份；也可以用环境变量 `DSH_ONES_API_KEY` 提供（只读，面板不能改）。
+2. **连接配置**：在 ONES 面板右上角点「设置」，直接填写 `baseUrl`（你的 ONES 地址，例如 `https://ones.example.com`）、`teamId`、`projectId`，需要网页链接时再填 `projectKey`。保存到 DSH 凭据库（`ones/config`），不写配置文件；已有 API Key 时会先用新配置做一次只读校验，失败不保存。面板暂不编辑 `issueTypeIds`，这一项仍在插件 config 里配置。
+3. **profile 默认值**：插件 config 里的 `baseUrl` / `teamId` / `projectId` / `projectKey` 作为默认值，凭据库 `ones/config` 里的保存值会覆盖它，保存后下一次请求立即生效；可用 `issueTypeIds` 限定展示的工作项类型，留空则使用工程返回的全部类型。仓库不带任何真实团队、工程或域名默认值。
 
 ## 数据通道
 
@@ -52,4 +53,4 @@ window.__ModuleLoader__.load({
 - 测试：`npm test`（宿主半边纯 Node；客户端渲染检查需要 react，`DSH_TEST_MODULES=/path/to/node_modules npm test`）
 - 样式只用主题 token（`--dsw-alias-*`），不写字面色值，跟随亮/暗主题
 - 文案内联中英字典，`navigator.language` 以 `zh` 开头用中文
-- 面板不注册 `settings` slot：那一槽位每个插件只有一个，留给更长表单的插件；本插件靠侧栏面板 + 设置页的插件行
+- 面板不注册 `settings` slot：那一槽位每个插件只有一个，留给更长表单的插件；本插件的设置在 ONES 面板右上角「设置」里

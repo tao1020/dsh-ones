@@ -47,6 +47,7 @@ apply(ctx, {
 const PATHS = {
   status: '/api/dsh-ones/status',
   key: '/api/dsh-ones/key',
+  config: '/api/dsh-ones/config',
   meta: '/api/dsh-ones/meta',
   list: '/api/dsh-ones/list',
   detail: '/api/dsh-ones/detail',
@@ -87,6 +88,10 @@ globalThis.fetch = async (url, init) => {
   const u = new URL(url)
   const p = u.pathname
   const ok = (data) => new Response(JSON.stringify({ code: 200, data }), { status: 200 })
+
+  if (u.hostname === 'reject.ones.example.com') {
+    return new Response(JSON.stringify({ code: 401, message: 'bad key' }), { status: 401 })
+  }
 
   if (p === '/openapi/v2/project/projects') return ok({ item_list: [{ uuid: 'project-test' }] })
   if (p === '/openapi/v2/project/issueTypes') {
@@ -162,6 +167,11 @@ globalThis.fetch = async (url, init) => {
 // ── assertions ──────────────────────────────────────────────────────────────
 const config = await request('status')
 assert.equal(config.body.configured, false)
+assert.equal(config.body.connectionConfigured, true)
+assert.equal(config.body.baseUrl, 'https://ones.example.com')
+assert.equal(config.body.teamId, 'team-test')
+assert.equal(config.body.projectId, 'project-test')
+assert.equal(config.body.projectKey, 'PROJ')
 
 const listWithoutKey = await request('list', {})
 assert.equal(listWithoutKey.status, 428)
@@ -171,6 +181,83 @@ assert.equal(saved.body.configured, true)
 assert.equal(calls.length, 1, 'key verified with exactly one ONES call')
 assert.equal(calls[0].auth, 'Bearer abc123456789')
 assert.ok(calls[0].url.startsWith('https://ones.example.com/openapi/v2/project/projects'))
+
+// 连接配置：必填与地址校验失败时不请求 ONES、不保存
+calls.length = 0
+const badBaseUrl = await request('config', { baseUrl: 'ftp://ones.example.com', teamId: 'team-test', projectId: 'project-test' })
+assert.equal(badBaseUrl.status, 400)
+assert.match(badBaseUrl.body.error, /baseUrl/)
+const missingTeam = await request('config', { baseUrl: 'https://ones.example.com', teamId: '  ', projectId: 'project-test' })
+assert.equal(missingTeam.status, 400)
+assert.match(missingTeam.body.error, /teamId/)
+const missingProject = await request('config', { baseUrl: 'https://ones.example.com', teamId: 'team-test', projectId: '' })
+assert.equal(missingProject.status, 400)
+assert.match(missingProject.body.error, /projectId/)
+assert.equal(calls.length, 0, 'invalid config never calls ONES')
+assert.equal(store.get('ones/config'), undefined, 'invalid config is not stored')
+
+// 有 API Key 时先用新配置只读校验；ONES 拒绝则返回清晰错误且不保存
+calls.length = 0
+const rejected = await request('config', {
+  baseUrl: 'https://reject.ones.example.com/',
+  teamId: 'team-new',
+  projectId: 'project-new',
+  projectKey: 'NEW',
+})
+assert.equal(rejected.status, 401)
+assert.match(rejected.body.error, /连接配置校验失败/)
+assert.equal(calls.length, 1)
+assert.ok(calls[0].url.startsWith('https://reject.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
+assert.equal(calls[0].auth, 'Bearer abc123456789')
+assert.equal(store.get('ones/config'), undefined, 'failed validation does not replace config')
+
+// 保存成功：去掉末尾斜杠、写入凭据库、下一次请求立即用新配置覆盖 profile 默认值
+calls.length = 0
+const savedConfig = await request('config', {
+  baseUrl: 'https://new.ones.example.com/',
+  teamId: 'team-new',
+  projectId: 'project-new',
+  projectKey: 'NEW',
+})
+assert.equal(savedConfig.status, 200)
+assert.equal(savedConfig.body.connectionConfigured, true)
+assert.equal(savedConfig.body.baseUrl, 'https://new.ones.example.com')
+assert.equal(savedConfig.body.teamId, 'team-new')
+assert.equal(savedConfig.body.projectId, 'project-new')
+assert.equal(savedConfig.body.projectKey, 'NEW')
+assert.equal(calls.length, 1, 'existing key verifies the new config once')
+assert.ok(calls[0].url.startsWith('https://new.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
+assert.deepEqual(store.get('ones/config'), {
+  kind: 'ones-config',
+  baseUrl: 'https://new.ones.example.com',
+  teamId: 'team-new',
+  projectId: 'project-new',
+  projectKey: 'NEW',
+})
+
+const overridden = await request('status')
+assert.equal(overridden.body.configured, true)
+assert.equal(overridden.body.connectionConfigured, true)
+assert.equal(overridden.body.baseUrl, 'https://new.ones.example.com')
+assert.equal(overridden.body.teamId, 'team-new')
+assert.equal(overridden.body.projectId, 'project-new')
+assert.equal(overridden.body.projectKey, 'NEW')
+
+calls.length = 0
+await request('meta')
+assert.ok(calls.some((call) => call.url.startsWith('https://new.ones.example.com/openapi/v2/project/issueTypes?teamID=team-new')), 'meta uses stored config')
+
+// 恢复原配置，后续断言继续使用 profile 默认值；保存后下一次 meta 必须重新拉取（缓存已清）
+calls.length = 0
+await request('config', {
+  baseUrl: 'https://ones.example.com',
+  teamId: 'team-test',
+  projectId: 'project-test',
+  projectKey: 'PROJ',
+})
+calls.length = 0
+await request('meta')
+assert.ok(calls.some((call) => call.url.startsWith('https://ones.example.com/openapi/v2/project/issueTypes?teamID=team-test')), 'meta refetches after config change')
 
 const meta = await request('meta')
 assert.deepEqual(meta.body.types.map((x) => x.name), ['需求', '缺陷', '子任务', '发布'], 'epic filtered out')
@@ -256,5 +343,24 @@ assert.equal(badId.status, 400, 'path traversal rejected')
 const cleared = await request('key', { key: '' })
 console.log('CLEAR RESPONSE', JSON.stringify(cleared))
 assert.equal(cleared.body.configured, false)
+
+// 没有 API Key 时保存连接配置不做远程校验；projectKey 可清空
+calls.length = 0
+const configWithoutKey = await request('config', {
+  baseUrl: 'https://nokey.ones.example.com',
+  teamId: 'team-nokey',
+  projectId: 'project-nokey',
+  projectKey: '',
+})
+assert.equal(configWithoutKey.status, 200)
+assert.equal(calls.length, 0, 'no remote verification without an API key')
+assert.equal(configWithoutKey.body.configured, false)
+assert.equal(configWithoutKey.body.connectionConfigured, true)
+assert.equal(configWithoutKey.body.projectKey, '')
+const finalStatus = await request('status')
+assert.equal(finalStatus.body.configured, false)
+assert.equal(finalStatus.body.connectionConfigured, true)
+assert.equal(finalStatus.body.baseUrl, 'https://nokey.ones.example.com')
+assert.equal(finalStatus.body.projectKey, '')
 
 console.log('ALL HOST CHECKS PASSED')
