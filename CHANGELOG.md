@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 — 2026-12-17
+
+- **详情里可以直接发评论和回复评论**（之前评论只读展示）。
+  - 详情抽屉评论列表下方新增输入框：Enter 发送、Shift+Enter 换行；每条评论右侧有「回复」按钮，回复时显示「回复给谁」并可取消。
+  - 宿主新增 `POST /api/dsh-ones/comment`（`{ id, text, repliedMessageID? }`）：调用 ONES `POST /openapi/v2/project/issues/<id>/comments`，正文非空且上限 2000 字，回复带 `repliedMessageID`。
+  - 评论时间按 ONES 的微秒级 `createTime` 换算成毫秒显示；已删除评论（正文为「该评论已删除」）从详情返回中过滤。
+  - 发送失败会就地显示错误，不静默；发送成功后重新拉取详情并清掉详情缓存。
+
 ## 0.13.1 — 2026-12-17
 
 - **修复「在 ONES 打开」仍跳登录页 / 找不到数据**：上一版把链接改成 `ones.cn/.../task/`，但旧列表缓存判断「内容是否变化」时没把 `url` 算进去，打开面板仍命中旧缓存里的 `sz.ones.cn/.../issue/...` 链接，所以依旧坏。

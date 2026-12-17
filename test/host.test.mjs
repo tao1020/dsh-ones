@@ -52,6 +52,7 @@ const PATHS = {
   list: '/api/dsh-ones/list',
   detail: '/api/dsh-ones/detail',
   transition: '/api/dsh-ones/transition',
+  comment: '/api/dsh-ones/comment',
   image: '/api/dsh-ones/image',
 }
 
@@ -195,7 +196,11 @@ globalThis.fetch = async (url, init) => {
     return new Response('nope', { status: 500 })
   }
   if (p === '/openapi/v2/project/issues/issue-1/comments') {
-    return ok({ items: [{ item: { uuid: 'c1', owner: { name: '王五' }, text: '<p>已确认</p>', created: 1765000500000 } }] })
+    if (init.method === 'POST') {
+      const posted = JSON.parse(init.body)
+      return ok({ id: 'c-new', owner: { id: 'u1', name: '张三' }, text: posted.text, createTime: 1765000600000000, repliedMessageID: posted.repliedMessageID })
+    }
+    return ok({ list: [{ id: 'c1', owner: { id: 'u1', name: '王五' }, text: '已确认', createTime: 1765000500000000 }, { id: 'c2', owner: { id: 'u2', name: '李四' }, text: '该评论已删除', createTime: 1765000500000000 }] })
   }
   if (p === '/openapi/v2/project/issues/issue-1' && u.searchParams.get('action') === 'executableWorkflow') {
     return ok({ items: [{ item: { id: 'workflow-1', start_state: { name: 'TODO' }, end_state: { name: 'In Dev' } } }, { item: { id: 'workflow-2', start_state: { name: 'TODO' }, end_state: { name: 'CANCELED' } } }] })
@@ -368,6 +373,9 @@ assert.match(detail.body.issue.descriptionHtml, /\*\*加粗了\*\*/, 'markers re
 assert.equal(detail.body.issue.url, 'https://ones.example.com/project/#/team/team-test/task/issue-1')
 assert.equal(detail.body.comments[0].author, '王五')
 assert.equal(detail.body.comments[0].text, '已确认')
+assert.equal(detail.body.comments[0].createdAt, 1765000500000, 'microsecond createTime converted to ms')
+assert.equal(detail.body.comments[0].repliedMessageID, '', 'plain comment has no repliedMessageID')
+assert.equal(detail.body.comments.length, 1, 'deleted comments omitted from detail')
 assert.deepEqual(detail.body.workflows.map((w) => w.endName), ['In Dev', 'CANCELED'])
 assert.deepEqual(detail.body.issue.releaseNames, ['release-demo-2'], 'detail merges release links')
 assert.deepEqual(detail.body.issue.moduleNames, ['模块一'], 'detail merges modules')
@@ -396,6 +404,30 @@ assert.deepEqual(blocked.body.requiredFields, [{ fieldID: 'field036' }])
 
 const badId = await request('detail', { id: '../../etc/passwd' })
 assert.equal(badId.status, 400, 'path traversal rejected')
+
+// 发评论与回复评论
+calls.length = 0
+const sentComment = await request('comment', { id: 'issue-1', text: '来了' })
+assert.equal(sentComment.status, 200)
+assert.equal(sentComment.body.ok, true)
+const postCall = calls.find((c) => c.method === 'POST' && c.url.includes('/project/issues/issue-1/comments'))
+assert.ok(postCall, 'comment posts to ONES comments endpoint')
+assert.deepEqual(postCall.body, { text: '来了' })
+
+calls.length = 0
+const sentReply = await request('comment', { id: 'issue-1', text: '回复你', repliedMessageID: 'c1' })
+assert.equal(sentReply.status, 200)
+assert.deepEqual(calls.find((c) => c.method === 'POST' && c.url.includes('/comments')).body, { text: '回复你', repliedMessageID: 'c1' }, 'reply carries repliedMessageID')
+
+calls.length = 0
+const emptyComment = await request('comment', { id: 'issue-1', text: '   ' })
+assert.equal(emptyComment.status, 400, 'blank comment rejected without calling ONES')
+assert.equal(calls.length, 0)
+
+const longComment = await request('comment', { id: 'issue-1', text: 'x'.repeat(2001) })
+assert.equal(longComment.status, 400, 'overlong comment rejected')
+const badReply = await request('comment', { id: 'issue-1', text: 'ok', repliedMessageID: 'bad id!' })
+assert.equal(badReply.status, 400, 'invalid repliedMessageID rejected')
 
 const cleared = await request('key', { key: '' })
 console.log('CLEAR RESPONSE', JSON.stringify(cleared))

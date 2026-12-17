@@ -241,6 +241,14 @@ assert.match(source, /t\('menuView'\)/, 'menu has a view-details item')
 assert.match(source, /t\('menuOpenOnes'\)/, 'menu has an open-in-ONES item')
 assert.doesNotMatch(source, /onContextMenu: async/, 'right-click no longer copies directly')
 
+// 详情里的评论输入与回复
+assert.match(source, /className: 'dso-composer-box'/, 'comment composer textarea renders')
+assert.match(source, /className: 'dso-comment-reply'/, 'each comment has a reply button')
+assert.match(source, /t\('commentSend'\)/, 'send comment button uses dictionary label')
+assert.match(source, /await call\('comment', payload\)/, 'composer posts to the comment route')
+assert.match(source, /repliedMessageID = replyTo\['id'\]/, 'replying attaches repliedMessageID')
+assert.match(source, /sendComment\(\)/, 'Enter sends the comment')
+
 console.log('ALL CLIENT CHECKS PASSED')
 
 // 回归守卫：客户端请求体必须用宿主认识的 createdFrom / createdTo 键名。
