@@ -217,6 +217,9 @@ assert.doesNotMatch(source, /^\s*owner: current\.owner,/m, 'no stale single-owne
 assert.match(source, /LIST_CACHE_KEY/, 'list cache key present')
 assert.match(source, /function filterSignature/, 'cache keyed by filters')
 assert.match(source, /cached\.signature !== nextSignature/, 'skips re-render when the fresh result matches the cache')
+assert.match(source, /item\.url/, 'list cache signature includes link changes')
+assert.match(source, /dsh-ones\.list-cache\.v2/, 'stale v1 list cache dropped')
+assert.match(source, /dsh-ones\.detail-cache\.v2/, 'stale v1 detail cache dropped')
 assert.match(source, /function clearListCache/, 'cache can be invalidated after a status change')
 
 // 设置视图：保存走 config 路由，问号提示支持 hover 与点击
