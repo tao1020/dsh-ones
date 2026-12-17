@@ -2,6 +2,8 @@
 
 ## 0.12.0 — 2026-12-17
 
+- **「在 ONES 打开」的链接改用官方任务地址**：之前拼的是 `/project/<工程>/issue/<uuid>`，ONES 会跳到登录页并提示「找不到指定数据」。现在改成 `https://ones.cn/project/#/team/<team>/task/<uuid>`（与 ONES MCP 返回的 `url` 一致，已在登录态 Chrome 验证可打开）。
+  - 网页域名与 API 域名分开：新增可选配置 `webUrl`（如 `https://ones.cn`），留空时自动把 `baseUrl` 的 `sz.` 前缀去掉，避免 API 在 `sz.ones.cn`、网页登录在 `ones.cn` 时丢失登录态。
 - **详情正文里的图片可以直接看了**。之前 `<img>` 被替换成「[图片]」占位，现在保留图片并通过宿主新增的同源图片路由加载。
   - ONES 附件图片由宿主用 API Key 调 `GET /openapi/v2/project/issues/<id>/attachments` 换取临时下载地址，再把图片字节回传浏览器；页面上不暴露 Key，也绕过 ONES 登录态限制。
   - 代理只接受 ONES 域名的临时地址，只返回 `image/*` 且限制 15MB。

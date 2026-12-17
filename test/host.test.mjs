@@ -275,6 +275,7 @@ assert.ok(calls[0].url.startsWith('https://new.ones.example.com/openapi/v2/proje
 assert.deepEqual(store.get('ones/config'), {
   kind: 'ones-config',
   baseUrl: 'https://new.ones.example.com',
+  webUrl: '',
   teamId: 'team-new',
   projectId: 'project-new',
   projectKey: 'NEW',
@@ -325,7 +326,7 @@ assert.match(multiOwner.body.query, /uid\(field004\) IN \(uid\('u1'\), uid\('u2'
 assert.deepEqual(listed.body.items[0].moduleNames, ['模块一'])
 assert.deepEqual(listed.body.items[0].releaseNames, ['release-demo-1'])
 assert.deepEqual(listed.body.items[0].releaseIds, ['R1'])
-assert.match(listed.body.items[0].url, /issue\/issue-1$/, 'list items carry detail url for copy reference')
+assert.equal(listed.body.items[0].url, 'https://ones.example.com/project/#/team/team-test/task/issue-1', 'list items carry the canonical ONES task url')
 const byModule = await request('list', { modules: ['module-1'] })
 assert.equal(byModule.body.items.length, 1)
 assert.equal(byModule.body.items[0].key, 'PROJ-686')
@@ -364,7 +365,7 @@ assert.match(
 assert.ok(!/<a[^>]*>[^<]*<a/.test(detail.body.issue.descriptionHtml), 'no nested anchors')
 assert.ok(!/<strong>加粗了<\/strong>/.test(detail.body.issue.descriptionHtml), 'markdown bold markers stay literal')
 assert.match(detail.body.issue.descriptionHtml, /\*\*加粗了\*\*/, 'markers rendered as text')
-assert.match(detail.body.issue.url, /issue\/issue-1$/)
+assert.equal(detail.body.issue.url, 'https://ones.example.com/project/#/team/team-test/task/issue-1')
 assert.equal(detail.body.comments[0].author, '王五')
 assert.equal(detail.body.comments[0].text, '已确认')
 assert.deepEqual(detail.body.workflows.map((w) => w.endName), ['In Dev', 'CANCELED'])
