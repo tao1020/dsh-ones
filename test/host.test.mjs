@@ -52,6 +52,7 @@ const PATHS = {
   list: '/api/dsh-ones/list',
   detail: '/api/dsh-ones/detail',
   transition: '/api/dsh-ones/transition',
+  image: '/api/dsh-ones/image',
 }
 
 function request(name, body) {
@@ -75,6 +76,33 @@ function request(name, body) {
       end(chunk) {
         this._body = chunk
         resolve({ status: this.statusCode, body: JSON.parse(chunk) })
+      },
+    }
+    route.handler(req, res)
+  })
+}
+
+function requestImage(query) {
+  const route = routes.get(PATHS.image)
+  assert.ok(route, 'route image registered')
+  return new Promise((resolve) => {
+    const req = { method: 'GET', url: PATHS.image + '?' + query }
+    const res = {
+      statusCode: 0,
+      headers: {},
+      _body: Buffer.alloc(0),
+      setHeader(k, v) {
+        this.headers[k] = v
+      },
+      end(chunk) {
+        this._body = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk ?? '')
+        let body = this._body.toString('utf8')
+        try {
+          body = JSON.parse(body)
+        } catch {
+          /* binary image */
+        }
+        resolve({ status: this.statusCode, headers: this.headers, body, bytes: this._body })
       },
     }
     route.handler(req, res)
@@ -147,7 +175,24 @@ globalThis.fetch = async (url, init) => {
     return respond(rows)
   }
   if (p === '/openapi/v2/project/issues/issue-1' && !u.searchParams.get('action')) {
-    return ok({ item: { uuid: 'issue-1', display_id: 'PROJ-686', field001: { value: '示例需求 A' }, status: { uuid: 'status-todo', name: 'TODO' }, field004: { uuid: 'u1', name: '张三' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img src="https://ones.example.com/x"><p>第一行 <a href="https://github.com/example/example-repo/pull/1">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>' } })
+    return ok({ item: { uuid: 'issue-1', display_id: 'PROJ-686', field001: { value: '示例需求 A' }, status: { uuid: 'status-todo', name: 'TODO' }, field004: { uuid: 'u1', name: '张三' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img data-embed-type="image" data-uuid="image:ones-file:att-1" src="https://ones.example.com/project/api/project/team/team-test/res/attachment/att-1?redirect=true"><p>第一行 <a href="https://github.com/example/example-repo/pull/1">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>' } })
+  }
+  if (p === '/openapi/v2/project/issues/issue-1/attachments') {
+    return ok({
+      list: [
+        { id: 'att-1', name: 'a.png', mime: 'image/png', tempURL: 'https://ones.example.com/ones-private-files/private/hash1?X-Amz-Signature=x' },
+        { id: 'att-2', name: 'b.png', mime: 'image/png', tempURL: 'https://evil.example.com/private/hash2' },
+      ],
+    })
+  }
+  if (p === '/ones-private-files/private/hash1') {
+    return new Response(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'content-length': '8' },
+    })
+  }
+  if (u.hostname === 'evil.example.com') {
+    return new Response('nope', { status: 500 })
   }
   if (p === '/openapi/v2/project/issues/issue-1/comments') {
     return ok({ items: [{ item: { uuid: 'c1', owner: { name: '王五' }, text: '<p>已确认</p>', created: 1765000500000 } }] })
@@ -307,7 +352,7 @@ assert.match(allQueries(), /uid\(field005\) IN \(uid\('status-todo'\), uid\('sta
 const detail = await request('detail', { id: 'issue-1' })
 assert.equal(detail.body.issue.title, '示例需求 A')
 assert.match(detail.body.issue.descriptionHtml, /<p>第一行 <a href="https:\/\/github\.com\/example\/example-repo\/pull\/1" target="_blank"/)
-assert.match(detail.body.issue.descriptionHtml, /\[图片\]/, 'images become a placeholder')
+assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?issue=issue-1&amp;id=att-1"[^>]*>/, 'ONES attachment images route through the proxy')
 assert.ok(!/javascript:/i.test(detail.body.issue.descriptionHtml), 'javascript: hrefs are dropped')
 assert.ok(!/script/i.test(detail.body.issue.descriptionHtml), 'script tags and their content are dropped')
 assert.ok(detail.body.issue.hasImage, 'hasImage flag set')
@@ -325,6 +370,17 @@ assert.equal(detail.body.comments[0].text, '已确认')
 assert.deepEqual(detail.body.workflows.map((w) => w.endName), ['In Dev', 'CANCELED'])
 assert.deepEqual(detail.body.issue.releaseNames, ['release-demo-2'], 'detail merges release links')
 assert.deepEqual(detail.body.issue.moduleNames, ['模块一'], 'detail merges modules')
+
+// 图片代理：GET 路由返回 ONES 附件字节；只放行 ONES 域名的临时地址
+const image = await requestImage('issue=issue-1&id=att-1')
+assert.equal(image.status, 200)
+assert.equal(image.headers['content-type'], 'image/png')
+assert.deepEqual([...image.bytes], [137, 80, 78, 71, 13, 10, 26, 10])
+const missingImage = await requestImage('issue=issue-1&id=att-404')
+assert.equal(missingImage.status, 404)
+const foreignImage = await requestImage('issue=issue-1&id=att-2')
+assert.equal(foreignImage.status, 502)
+assert.match(foreignImage.body.error, /不在 ONES 域名内/)
 
 const ranged = await request('list', { createdFrom: 1764547200000, createdTo: 1767225599999 })
 assert.match(ranged.body.query, /field010 >= 1764547200000/, 'lower time bound pushed into ONESQL')

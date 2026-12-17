@@ -223,6 +223,12 @@ assert.match(source, /\.dso-help:hover \.dso-help-pop/, 'help opens on hover')
 assert.match(source, /onClick: \(\) => setOpen\(\(value\) => !value\)/, 'help toggles on click')
 assert.match(source, /t\('settings'\)/, 'settings label comes from the dictionary')
 
+// 回归守卫：详情图片用放大镜查看，右键复制有兜底与失败提示
+assert.match(source, /event\.target\?\.tagName === 'IMG'/, 'clicking an image opens the zoom overlay')
+assert.match(source, /document\.execCommand\('copy'\)/, 'copy falls back to execCommand when Clipboard API is unavailable')
+assert.match(source, /t\('copyFailed'\)/, 'copy failure is reported to the user')
+assert.match(source, /onContextMenu: async \(event\)/, 'list rows still copy the reference on right-click')
+
 console.log('ALL CLIENT CHECKS PASSED')
 
 // 回归守卫：客户端请求体必须用宿主认识的 createdFrom / createdTo 键名。
