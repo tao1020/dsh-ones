@@ -225,11 +225,18 @@ assert.match(source, /\.dso-help:hover \.dso-help-pop/, 'help opens on hover')
 assert.match(source, /onClick: \(\) => setOpen\(\(value\) => !value\)/, 'help toggles on click')
 assert.match(source, /t\('settings'\)/, 'settings label comes from the dictionary')
 
-// 回归守卫：详情图片用放大镜查看，右键复制有兜底与失败提示
+// 回归守卫：详情图片用放大镜查看，右键菜单包含操作项，复制有兜底与失败提示
 assert.match(source, /event\.target\?\.tagName === 'IMG'/, 'clicking an image opens the zoom overlay')
 assert.match(source, /document\.execCommand\('copy'\)/, 'copy falls back to execCommand when Clipboard API is unavailable')
 assert.match(source, /t\('copyFailed'\)/, 'copy failure is reported to the user')
-assert.match(source, /onContextMenu: async \(event\)/, 'list rows still copy the reference on right-click')
+assert.match(source, /onContextMenu: \(event\) => \{/, 'list rows open an action menu on right-click')
+assert.match(source, /setMenu\(\{ item, x, y \}\)/, 'right-click stores the target item and position')
+assert.match(source, /className: 'dso-menu'/, 'context menu renders as a positioned popup')
+assert.match(source, /role: 'menu'/, 'popup carries menu semantics')
+assert.match(source, /t\('menuCopyRef'\)/, 'menu has a copy-reference item')
+assert.match(source, /t\('menuView'\)/, 'menu has a view-details item')
+assert.match(source, /t\('menuOpenOnes'\)/, 'menu has an open-in-ONES item')
+assert.doesNotMatch(source, /onContextMenu: async/, 'right-click no longer copies directly')
 
 console.log('ALL CLIENT CHECKS PASSED')
 
