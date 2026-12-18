@@ -249,6 +249,46 @@ assert.match(source, /await call\('comment', payload\)/, 'composer posts to the 
 assert.match(source, /repliedMessageID = replyTo\['id'\]/, 'replying attaches repliedMessageID')
 assert.match(source, /sendComment\(\)/, 'Enter sends the comment')
 
+
+// 多连接与聚合视图：切换器/聚合按钮渲染、列表请求携带 connectionId、缓存按连接分桶
+const multiInfo = {
+  configured: true,
+  masked: 'abc••••7890',
+  baseUrl: 'https://sz.ones.cn',
+  teamId: 'L2Lt9J6g',
+  projectId: 'QJv9kdXfXdJAEwwr',
+  projectKey: 'DM',
+  connectionConfigured: true,
+  activeId: 'default',
+  connections: [
+    { id: 'default', label: '平凯云', baseUrl: 'https://sz.ones.cn', teamId: 'L2Lt9J6g', projectId: 'QJv9kdXfXdJAEwwr', configured: true },
+    { id: 'conn-b', label: '自建 ONES', baseUrl: 'https://ones.pingcap.net', teamId: 'tb', projectId: 'pb', configured: true },
+  ],
+}
+const multiPanel = renderToStaticMarkup(react.createElement(main.component, { initialInfo: multiInfo }))
+assert.match(multiPanel, /聚合/, 'aggregate mode toggle renders')
+assert.match(multiPanel, /平凯云/, 'first connection appears in switcher')
+assert.match(multiPanel, /自建 ONES/, 'second connection appears in switcher')
+assert.match(multiPanel, /dso-conn-chip/, 'connection chips use the switcher style')
+assert.equal((multiPanel.match(/dso-conn-chip/g) ?? []).length >= 2, true, 'one chip per connection')
+
+const settingsMulti = renderToStaticMarkup(
+  react.createElement(main.component, { initialInfo: { ...multiInfo, configured: false, connectionConfigured: false } }),
+)
+assert.match(settingsMulti, /连接列表/, 'connection list section renders in settings')
+assert.match(settingsMulti, /新增连接/, 'add-connection button renders')
+assert.match(settingsMulti, /设为当前/, 'non-active connection offers activation')
+assert.match(settingsMulti, /删除连接/, 'removable connections show a delete action')
+assert.match(source, /conn\.id !== 'default'/, 'default connection is protected from removal')
+assert.match(source, /call\('active', \{ connectionId: id \}\)/, 'activation posts connectionId')
+assert.match(source, /call\('remove', \{ connectionId: id \}\)/, 'removal posts connectionId')
+assert.match(source, /call\('aggregate', \{ mine: aggMine \}\)/, 'aggregate mode calls the aggregate route')
+assert.match(source, /connectionId,/, 'list request carries connectionId')
+assert.match(source, /listCacheKey\(connectionId, signature\)/, 'list cache keyed by connection id')
+assert.match(source, /detailKey\(connectionId, id\)/, 'detail cache keyed by connection id')
+assert.match(source, /dso-agg-group/, 'aggregate groups render')
+assert.match(source, /t\('aggFailed'\)/, 'per-connection errors are shown in aggregate mode')
+
 console.log('ALL CLIENT CHECKS PASSED')
 
 // 回归守卫：客户端请求体必须用宿主认识的 createdFrom / createdTo 键名。

@@ -48,8 +48,11 @@ const PATHS = {
   status: '/api/dsh-ones/status',
   key: '/api/dsh-ones/key',
   config: '/api/dsh-ones/config',
+  active: '/api/dsh-ones/active',
+  remove: '/api/dsh-ones/remove',
   meta: '/api/dsh-ones/meta',
   list: '/api/dsh-ones/list',
+  aggregate: '/api/dsh-ones/aggregate',
   detail: '/api/dsh-ones/detail',
   transition: '/api/dsh-ones/transition',
   comment: '/api/dsh-ones/comment',
@@ -277,13 +280,21 @@ assert.equal(savedConfig.body.projectId, 'project-new')
 assert.equal(savedConfig.body.projectKey, 'NEW')
 assert.equal(calls.length, 1, 'existing key verifies the new config once')
 assert.ok(calls[0].url.startsWith('https://new.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
-assert.deepEqual(store.get('ones/config'), {
-  kind: 'ones-config',
-  baseUrl: 'https://new.ones.example.com',
-  webUrl: '',
-  teamId: 'team-new',
-  projectId: 'project-new',
-  projectKey: 'NEW',
+assert.deepEqual(store.get('ones/connections'), {
+  kind: 'ones-connections',
+  activeId: 'default',
+  connections: [
+    {
+      id: 'default',
+      name: '',
+      baseUrl: 'https://new.ones.example.com',
+      webUrl: '',
+      teamId: 'team-new',
+      projectId: 'project-new',
+      projectKey: 'NEW',
+      issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
+    },
+  ],
 })
 
 const overridden = await request('status')
@@ -358,7 +369,7 @@ assert.match(allQueries(), /uid\(field005\) IN \(uid\('status-todo'\), uid\('sta
 const detail = await request('detail', { id: 'issue-1' })
 assert.equal(detail.body.issue.title, '示例需求 A')
 assert.match(detail.body.issue.descriptionHtml, /<p>第一行 <a href="https:\/\/github\.com\/example\/example-repo\/pull\/1" target="_blank"/)
-assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?issue=issue-1&amp;id=att-1"[^>]*>/, 'ONES attachment images route through the proxy')
+assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?conn=default&amp;issue=issue-1&amp;id=att-1"[^>]*>/, 'ONES attachment images route through the proxy')
 assert.ok(!/javascript:/i.test(detail.body.issue.descriptionHtml), 'javascript: hrefs are dropped')
 assert.ok(!/script/i.test(detail.body.issue.descriptionHtml), 'script tags and their content are dropped')
 assert.ok(detail.body.issue.hasImage, 'hasImage flag set')
@@ -451,5 +462,90 @@ assert.equal(finalStatus.body.configured, false)
 assert.equal(finalStatus.body.connectionConfigured, true)
 assert.equal(finalStatus.body.baseUrl, 'https://nokey.ones.example.com')
 assert.equal(finalStatus.body.projectKey, '')
+
+
+// ── 多连接：另一个 ONES 站点上的项目 + 独立 Key + 切换 + 聚合 ────────────────
+await request('config', { baseUrl: 'https://ones.example.com', teamId: 'team-test', projectId: 'project-test', projectKey: 'PROJ' })
+await request('key', { key: 'abc123456789' })
+calls.length = 0
+const created = await request('config', {
+  id: 'new',
+  name: '自建 ONES / 需求',
+  baseUrl: 'https://ones.pingcap.net/',
+  teamId: 'team-b',
+  projectId: 'project-b',
+  projectKey: 'PB',
+})
+assert.equal(created.status, 200, 'second connection created')
+assert.equal(created.body.connections.length, 2, 'two connections stored')
+const createdConn = created.body.connections.find((c) => c.name === '自建 ONES / 需求')
+assert.ok(createdConn, 'new connection returned')
+assert.equal(createdConn.baseUrl, 'https://ones.pingcap.net')
+assert.equal(created.body.activeId, createdConn.id, 'new connection becomes active')
+assert.equal(created.body.baseUrl, 'https://ones.pingcap.net', 'status fields follow the active connection')
+assert.equal(created.body.configured, false, 'new connection has no key yet')
+
+// 新连接没有 Key 时 list 返回 428；写入独立 Key（存 ones/api-key/<id>，不覆盖默认 Key）
+const newListWithoutKey = await request('list', {})
+assert.equal(newListWithoutKey.status, 428)
+calls.length = 0
+const newKey = await request('key', { key: 'newkey123456789' })
+assert.equal(newKey.status, 200)
+assert.equal(newKey.body.configured, true)
+assert.ok(calls[0].url.startsWith('https://ones.pingcap.net/openapi/v2/project/projects?teamID=team-b'))
+const storedKey = store.get('ones/api-key/' + createdConn.id)
+assert.deepEqual(storedKey, { kind: 'api-key', key: 'newkey123456789' })
+assert.equal(store.get('ones/api-key').key, 'abc123456789', 'new connection key never overwrites the default credential')
+
+// 按连接 id 查询，各自用各站的 Key
+calls.length = 0
+const customList = await request('list', { connectionId: createdConn.id, includeClosed: true })
+assert.equal(customList.status, 200)
+assert.ok(calls.some((c) => c.url.startsWith('https://ones.pingcap.net/openapi/v2/project/issueTypes?teamID=team-b')))
+assert.ok(calls.every((c) => c.auth === 'Bearer newkey123456789'), 'new connection uses its own key')
+assert.equal(customList.body.items[0].connectionId, createdConn.id, 'list items carry connection id')
+
+// 切回默认连接后，默认连接仍用自己的 Key 和自己的地址
+calls.length = 0
+const activated = await request('active', { connectionId: 'default' })
+assert.equal(activated.status, 200)
+assert.equal(activated.body.activeId, 'default')
+assert.equal(activated.body.baseUrl, 'https://ones.example.com')
+const defaultMeta = await request('meta')
+assert.equal(defaultMeta.status, 200)
+assert.ok(calls.some((c) => c.url.startsWith('https://ones.example.com/')))
+
+// 聚合：每个连接一组，我的任务分别查询；单个连接失败不影响其它组
+calls.length = 0
+const aggregated = await request('aggregate', { mine: 'assignee' })
+assert.equal(aggregated.status, 200)
+assert.equal(aggregated.body.groups.length, 2)
+const groupA = aggregated.body.groups.find((g) => g.id === 'default')
+const groupB = aggregated.body.groups.find((g) => g.id === createdConn.id)
+assert.equal(groupB.label, '自建 ONES / 需求')
+assert.equal(groupA.error, null, 'default group query succeeds')
+assert.equal(groupA.items.length, 1, 'default group returns its own items')
+assert.ok(groupB.error === null || typeof groupB.error === 'string', 'second group reports its own result')
+assert.ok(calls.filter((c) => c.url.includes('onesql')).length >= 2, 'both connections were queried')
+assert.ok(calls.some((c) => c.url.startsWith('https://ones.pingcap.net/')), 'aggregate queries the second site')
+assert.ok(calls.some((c) => c.url.startsWith('https://ones.example.com/')), 'aggregate queries the default site')
+
+// 某个连接暂时没有 Key 时，聚合仍返回其它组，并为该组单独报错
+await request('key', { connectionId: createdConn.id, key: '' })
+const partial = await request('aggregate', { mine: 'assignee' })
+assert.equal(partial.status, 200, 'aggregate does not fail when one connection fails')
+assert.match(partial.body.groups.find((g) => g.id === createdConn.id).error, /还没有配置 ONES API Key/)
+assert.equal(partial.body.groups.find((g) => g.id === 'default').items.length, 1, 'other groups still succeed')
+
+// 默认连接同时承载 MCP 共享的 ones/api-key，不允许删除
+const removeDefault = await request('remove', { connectionId: 'default' })
+assert.equal(removeDefault.status, 400, 'default connection cannot be removed')
+const removeCustom = await request('remove', { connectionId: createdConn.id })
+assert.equal(removeCustom.status, 200)
+assert.equal(removeCustom.body.connections.length, 1)
+const unknownActive = await request('active', { connectionId: 'missing-id' })
+assert.equal(unknownActive.status, 404)
+const unknownConnList = await request('list', { connectionId: 'missing-id' })
+assert.equal(unknownConnList.status, 404)
 
 console.log('ALL HOST CHECKS PASSED')
