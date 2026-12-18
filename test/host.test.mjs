@@ -1,9 +1,39 @@
 // Throwaway harness: drives the host half of dsh-ones with a fake ctx and fake ONES.
 import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { apply } from '../lib/index.js'
 
 const routes = new Map()
 const store = new Map()
+const testHome = await mkdtemp(join(tmpdir(), 'dsh-ones-test-'))
+process.env.DSH_HOME = testHome
+const sitesPath = join(testHome, 'data', 'dsh-ones', 'sites.json')
+
+async function sitesFileExists() {
+  try {
+    await stat(sitesPath)
+    return true
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+function assertCredentialRecord(key, record) {
+  assert.ok(record && typeof record === 'object' && !Array.isArray(record), `record ${key} is a mapping`)
+  if (record.kind === 'api-key') {
+    for (const field of Object.keys(record)) {
+      assert.ok(['kind', 'key', 'env'].includes(field), `api-key record ${key} has unknown field ${field}`)
+    }
+    if (record.key !== undefined) assert.ok(typeof record.key === 'string' && record.key.length > 0, 'api-key key is non-empty')
+  } else {
+    assert.equal(record.kind, 'grant', `record ${key} must use a kind dsh-credentials supports`)
+    assert.deepEqual(Object.keys(record).sort(), ['kind', 'payload'], `grant record ${key} has only kind/payload`)
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(record)), record, `record ${key} survives a JSON round trip`)
+}
 
 const ctx = {
   effect(fn) {
@@ -27,7 +57,10 @@ const ctx = {
     },
     async modifyRecord(key, mutate) {
       const next = await mutate(store.get(key))
-      if (next) store.set(key, next)
+      if (next) {
+        assertCredentialRecord(key, next)
+        store.set(key, next)
+      }
       return next
     },
     async deleteRecord(key) {
@@ -323,7 +356,7 @@ const missingProject = await request('config', { baseUrl: 'https://ones.example.
 assert.equal(missingProject.status, 400)
 assert.match(missingProject.body.error, /projectId/)
 assert.equal(calls.length, 0, 'invalid config never calls ONES')
-assert.equal(store.get('ones/config'), undefined, 'invalid config is not stored')
+assert.equal(await sitesFileExists(), false, 'invalid config does not create a sites file')
 
 // 有 API Key 时先用新配置只读校验；ONES 拒绝则返回清晰错误且不保存
 calls.length = 0
@@ -338,7 +371,7 @@ assert.match(rejected.body.error, /连接配置校验失败/)
 assert.equal(calls.length, 1)
 assert.ok(calls[0].url.startsWith('https://reject.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
 assert.equal(calls[0].auth, 'Bearer abc123456789')
-assert.equal(store.get('ones/config'), undefined, 'failed validation does not replace config')
+assert.equal(await sitesFileExists(), false, 'failed validation does not create a sites file')
 
 // 保存成功：去掉末尾斜杠、写入凭据库、下一次请求立即用新配置覆盖 profile 默认值
 calls.length = 0
@@ -356,8 +389,9 @@ assert.equal(savedConfig.body.projectId, 'project-new')
 assert.equal(savedConfig.body.projectKey, 'NEW')
 assert.equal(calls.length, 1, 'existing key verifies the new config once')
 assert.ok(calls[0].url.startsWith('https://new.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
-assert.deepEqual(store.get('ones/sites'), {
-  kind: 'ones-sites',
+const storedSites = JSON.parse(await readFile(sitesPath, 'utf8'))
+assert.deepEqual(storedSites, {
+  version: 1,
   activeProjectRef: 'default:p-default',
   sites: [
     {
@@ -381,6 +415,8 @@ assert.deepEqual(store.get('ones/sites'), {
     },
   ],
 })
+assert.equal(store.has('ones/sites'), false, 'sites never enter the credential store')
+assert.equal((await stat(sitesPath)).mode & 0o777, 0o600, 'sites file is owner-readable only')
 
 const overridden = await request('status')
 assert.equal(overridden.body.configured, true)
@@ -692,12 +728,18 @@ assert.match(loopbackRedirect.pathname, /^\/callback$/)
 const callbackResult = await httpGet(`${loopbackRedirect.origin}${loopbackRedirect.pathname}?code=mcp-code-1&state=${encodeURIComponent(stateParam)}`)
 assert.equal(callbackResult.status, 200, 'callback exchanges the code for tokens')
 assert.match(callbackResult.body, /授权成功/)
-assert.ok(store.get('ones/mcp/' + mcpSiteInfo.id), 'mcp tokens stored')
+const mcpKey = 'ones/mcp/' + mcpSiteInfo.id
+const mcpGrant = store.get(mcpKey)
+assert.equal(mcpGrant?.kind, 'grant', 'mcp tokens stored as a supported grant record')
+assert.equal(mcpGrant.payload.accessToken, 'mcp-token-1')
+assert.equal(mcpGrant.payload.refreshToken, 'mcp-refresh-1')
 
 const mcpStatus = await request('status')
 const mcpSiteAfter = mcpStatus.body.sites.find((s) => s.id === mcpSiteInfo.id)
 assert.equal(mcpSiteAfter.configured, true, 'MCP site is configured after authorization')
 
+// 强制过期，验证刷新后的 token 仍写回 grant/payload，而不是旧的自定义 kind
+store.set(mcpKey, { kind: 'grant', payload: { ...mcpGrant.payload, expiresAt: Date.now() - 1000 } })
 calls.length = 0
 const mcpList = await request('list', { connectionId: mcpProjectInfo.ref })
 assert.equal(mcpList.status, 200, 'MCP list succeeds')
@@ -705,6 +747,9 @@ assert.equal(mcpList.body.items.length, 1)
 assert.equal(mcpList.body.items[0].key, 'SEC-1')
 assert.equal(mcpList.body.items[0].connectionId, mcpProjectInfo.ref)
 assert.ok(calls.some((c) => c.url === 'https://ones.pingcap.net/mcp'), 'MCP calls hit the /mcp endpoint')
+const refreshedGrant = store.get(mcpKey)
+assert.equal(refreshedGrant.kind, 'grant', 'token refresh keeps the grant kind')
+assert.ok(refreshedGrant.payload.expiresAt > Date.now(), 'token refresh updates the grant payload')
 assert.deepEqual(mcpList.body.modules, [{ id: 'm1', name: '安全', count: 1 }], 'MCP list returns module facet with its Chinese name')
 
 const mcpDetailRes = await request('detail', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1' })
@@ -811,4 +856,11 @@ const picked = await request('site/projects', { siteId: legacyInfo.id, teamId: '
 assert.equal(picked.status, 200, 'site/projects accepts a team id from the picker')
 assert.ok(calls.some((c) => c.url.includes('projects?teamID=team-pick')), 'uses the picker team id to list projects')
 
+for (const [key, record] of store) {
+  assert.ok(record.kind === 'api-key' || record.kind === 'grant', `credential record ${key} has a supported kind`)
+}
+for (const legacyKey of ['ones/sites', 'ones/config', 'ones/connections']) {
+  assert.equal(store.has(legacyKey), false, `${legacyKey} is not stored in credentials`)
+}
+await rm(testHome, { recursive: true, force: true })
 console.log('ALL HOST CHECKS PASSED')
