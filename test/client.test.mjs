@@ -94,67 +94,6 @@ assert.doesNotMatch(panel, /#[0-9a-fA-F]{6}/, 'no hardcoded hex colors in markup
 assert.match(panel, /list|空/, 'list area renders')
 assert.match(panel, />设置<\/button>/, 'settings button renders with new label')
 
-// Key 已配置但连接配置缺失时，直接展示设置视图而不是空白报错
-const settings = renderToStaticMarkup(
-  react.createElement(main.component, {
-    initialInfo: {
-      configured: true,
-      masked: 'abc••••7890',
-      baseUrl: '',
-      teamId: '',
-      projectId: '',
-      projectKey: '',
-      connectionConfigured: false,
-    },
-  }),
-)
-assert.match(settings, /dso-keyform/, 'settings view renders')
-assert.match(settings, /dso-settings-head/, 'settings header renders')
-assert.match(settings, />设置<\/h3>/, 'settings title renders')
-assert.match(settings, /连接配置/, 'connection section renders')
-assert.match(settings, /API Key/, 'api key section still renders')
-assert.match(settings, /ONES 地址/, 'baseUrl field renders')
-assert.match(settings, /团队 ID/, 'teamId field renders')
-assert.match(settings, /工程 ID/, 'projectId field renders')
-assert.match(settings, /工程标识（可选）/, 'projectKey field renders')
-assert.match(settings, /保存连接/, 'save connection button renders')
-assert.match(settings, /abc••••7890/, 'masked key still shown')
-assert.match(settings, /清除 Key/, 'clear key button still available')
-assert.doesNotMatch(settings, /#[0-9a-fA-F]{6}/, 'settings view uses theme tokens only')
-
-// 每个配置项都有独立的右侧圆圈问号与说明，hover / 点击展开由样式和状态共同实现
-assert.equal((settings.match(/class="dso-help-btn"/g) ?? []).length, 6, 'one help toggle per settings item')
-assert.equal((settings.match(/\?<\/button>/g) ?? []).length, 6, 'each help toggle shows a question mark')
-assert.match(settings, /aria-label="说明"/, 'help button has an accessible label')
-assert.match(settings, /aria-expanded="false"/, 'help starts collapsed')
-assert.match(settings, /ONES 服务地址，例如 https:\/\/ones\.example\.com/, 'baseUrl help text renders')
-assert.match(settings, /ONES 团队 ID（UUID）/, 'teamId help text renders')
-assert.match(settings, /网页地址（可选）/, 'webUrl field renders')
-assert.match(settings, /网页地址，例如 https:\/\/ones\.cn/, 'webUrl help text renders')
-assert.match(settings, /ONES 工程 ID（UUID）/, 'projectId help text renders')
-assert.match(settings, /网页链接里的工程标识（如 PROJ）/, 'projectKey help text renders')
-assert.match(settings, /role="tooltip"/, 'help popup is marked as tooltip')
-
-// 未配置 Key 时连接配置字段预填当前有效值
-const prefilled = renderToStaticMarkup(
-  react.createElement(main.component, {
-    initialInfo: {
-      configured: false,
-      masked: null,
-      baseUrl: 'https://ones.example.com',
-      teamId: 'team-test',
-      projectId: 'project-test',
-      projectKey: 'PROJ',
-      connectionConfigured: true,
-    },
-  }),
-)
-assert.match(prefilled, /value="https:\/\/ones\.example\.com"/, 'baseUrl prefilled')
-assert.match(prefilled, /value="team-test"/, 'teamId prefilled')
-assert.match(prefilled, /value="project-test"/, 'projectId prefilled')
-assert.match(prefilled, /value="PROJ"/, 'projectKey prefilled')
-assert.match(prefilled, /保存并测试/, 'key save button still renders')
-
 // English locale path
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true, writable: true })
 let enCaptured = null
@@ -199,13 +138,14 @@ const enSettings = renderToStaticMarkup(
     },
   }),
 )
-assert.match(enSettings, />Settings<\/h3>/, 'english settings title')
-assert.match(enSettings, /Connection/, 'english connection section')
+assert.match(enSettings, />Settings<\/h2>/, 'english settings title')
+assert.match(enSettings, /Site/, 'english site section')
+assert.match(enSettings, /Project/, 'english project section')
 assert.match(enSettings, /ONES URL/, 'english baseUrl label')
 assert.match(enSettings, /Team ID/, 'english teamId label')
 assert.match(enSettings, /Project ID/, 'english projectId label')
 assert.match(enSettings, /Project key \(optional\)/, 'english projectKey label')
-assert.match(enSettings, /Save connection/, 'english save button')
+assert.match(enSettings, /Save project/, 'english save project button')
 assert.match(enSettings, /aria-label="Help"/, 'english help label')
 
 // 回归守卫：列表请求必须转发多选负责人（曾经漏传 owners，导致筛选看起来没生效）
@@ -250,7 +190,7 @@ assert.match(source, /repliedMessageID = replyTo\['id'\]/, 'replying attaches re
 assert.match(source, /sendComment\(\)/, 'Enter sends the comment')
 
 
-// 多连接与聚合视图：切换器/聚合按钮渲染、列表请求携带 connectionId、缓存按连接分桶
+// 多站点 / 多工程：工程标签页、聚合按钮、缓存按连接分桶
 const multiInfo = {
   configured: true,
   masked: 'abc••••7890',
@@ -259,35 +199,58 @@ const multiInfo = {
   projectId: 'QJv9kdXfXdJAEwwr',
   projectKey: 'DM',
   connectionConfigured: true,
-  activeId: 'default',
+  activeId: 'default:p-default',
+  activeSiteId: 'default',
   connections: [
-    { id: 'default', label: '平凯云', baseUrl: 'https://sz.ones.cn', teamId: 'L2Lt9J6g', projectId: 'QJv9kdXfXdJAEwwr', configured: true },
-    { id: 'conn-b', label: '自建 ONES', baseUrl: 'https://ones.pingcap.net', teamId: 'tb', projectId: 'pb', configured: true },
+    { id: 'p-default', ref: 'default:p-default', siteId: 'default', siteName: '平凯云', label: '平凯云', baseUrl: 'https://sz.ones.cn', teamId: 'L2Lt9J6g', projectId: 'QJv9kdXfXdJAEwwr', configured: true, active: true, siteAuth: 'apiKey' },
+    { id: 'p-sec', ref: 'default:p-sec', siteId: 'default', siteName: '平凯云', label: '安全基础设施', baseUrl: 'https://sz.ones.cn', teamId: 'L2Lt9J6g', projectId: 'AQJC', configured: true, active: false, siteAuth: 'apiKey' },
+  ],
+  sites: [
+    {
+      id: 'default',
+      name: '平凯云',
+      baseUrl: 'https://sz.ones.cn',
+      webUrl: '',
+      proxy: '',
+      auth: 'apiKey',
+      configured: true,
+      masked: 'abc••••7890',
+      projects: [
+        { id: 'p-default', ref: 'default:p-default', siteId: 'default', siteName: '平凯云', name: '', label: '平凯云', baseUrl: 'https://sz.ones.cn', teamId: 'L2Lt9J6g', projectId: 'QJv9kdXfXdJAEwwr', configured: true, active: true },
+        { id: 'p-sec', ref: 'default:p-sec', siteId: 'default', siteName: '平凯云', name: '安全基础设施', label: '安全基础设施', baseUrl: 'https://sz.ones.cn', teamId: 'L2Lt9J6g', projectId: 'AQJC', configured: true, active: false },
+      ],
+    },
   ],
 }
 const multiPanel = renderToStaticMarkup(react.createElement(main.component, { initialInfo: multiInfo }))
 assert.match(multiPanel, /聚合/, 'aggregate mode toggle renders')
-assert.match(multiPanel, /平凯云/, 'first connection appears in switcher')
-assert.match(multiPanel, /自建 ONES/, 'second connection appears in switcher')
-assert.match(multiPanel, /dso-conn-chip/, 'connection chips use the switcher style')
-assert.equal((multiPanel.match(/dso-conn-chip/g) ?? []).length >= 2, true, 'one chip per connection')
+assert.match(multiPanel, /dso-tabs/, 'projects render as tabs')
+assert.match(multiPanel, /平凯云/, 'first project tab appears')
+assert.match(multiPanel, /安全基础设施/, 'second project tab appears')
+assert.ok((multiPanel.match(/class="dso-tab"/g) ?? []).length >= 2, 'one tab per project')
 
 const settingsMulti = renderToStaticMarkup(
-  react.createElement(main.component, { initialInfo: { ...multiInfo, configured: false, connectionConfigured: false } }),
+  react.createElement(main.component, { initialInfo: { ...multiInfo, configured: false } }),
 )
-assert.match(settingsMulti, /连接列表/, 'connection list section renders in settings')
-assert.match(settingsMulti, /新增连接/, 'add-connection button renders')
-assert.match(settingsMulti, /设为当前/, 'non-active connection offers activation')
-assert.match(settingsMulti, /删除连接/, 'removable connections show a delete action')
-assert.match(source, /conn\.id !== 'default'/, 'default connection is protected from removal')
-assert.match(source, /call\('active', \{ connectionId: id \}\)/, 'activation posts connectionId')
-assert.match(source, /call\('remove', \{ connectionId: id \}\)/, 'removal posts connectionId')
+assert.match(settingsMulti, /站点与工程/, 'site/project navigation column renders')
+assert.match(settingsMulti, /新增站点/, 'add-site button renders')
+assert.match(settingsMulti, /新增工程/, 'add-project button renders')
+assert.match(settingsMulti, /安全基础设施/, 'project appears in the settings navigation')
+assert.match(settingsMulti, /保存工程/, 'save-project button renders')
+assert.match(settingsMulti, /删除工程/, 'remove-project action renders')
+assert.match(source, /call\('config', \{/, 'site save posts to the config route')
+assert.match(source, /call\('project', \{/, 'project save posts to the project route')
+assert.match(source, /call\('remove-project', \{ connectionId: project\.ref \}\)/, 'project removal posts its ref')
+assert.match(source, /call\('remove-site', \{ siteId: site\.id \}\)/, 'site removal posts the site id')
+assert.match(source, /call\('active', \{ connectionId \}\)/, 'tab switch posts the project ref')
 assert.match(source, /call\('aggregate', \{ mine: aggMine \}\)/, 'aggregate mode calls the aggregate route')
-assert.match(source, /connectionId,/, 'list request carries connectionId')
-assert.match(source, /listCacheKey\(connectionId, signature\)/, 'list cache keyed by connection id')
-assert.match(source, /detailKey\(connectionId, id\)/, 'detail cache keyed by connection id')
+assert.match(source, /call\('mcp\/start', \{ siteId: site\.id \}\)/, 'MCP authorization posts the site id')
+assert.match(source, /call\('key', \{ siteId: site\.id, key:/, 'API key save posts the site id')
+assert.match(source, /connectionId,/, 'list request carries the project ref')
+assert.match(source, /listCacheKey\(connectionId, signature\)/, 'list cache keyed by project ref')
+assert.match(source, /detailKey\(connectionId, id\)/, 'detail cache keyed by project ref')
 assert.match(source, /dso-agg-group/, 'aggregate groups render')
-assert.match(source, /t\('aggFailed'\)/, 'per-connection errors are shown in aggregate mode')
+assert.match(source, /t\('aggFailed'\)/, 'per-group errors are shown in aggregate mode')
 
 console.log('ALL CLIENT CHECKS PASSED')
 

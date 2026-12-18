@@ -49,7 +49,11 @@ const PATHS = {
   key: '/api/dsh-ones/key',
   config: '/api/dsh-ones/config',
   active: '/api/dsh-ones/active',
-  remove: '/api/dsh-ones/remove',
+  project: '/api/dsh-ones/project',
+  'remove-project': '/api/dsh-ones/remove-project',
+  'remove-site': '/api/dsh-ones/remove-site',
+  'mcp/start': '/api/dsh-ones/mcp/start',
+  'mcp/logout': '/api/dsh-ones/mcp/logout',
   meta: '/api/dsh-ones/meta',
   list: '/api/dsh-ones/list',
   aggregate: '/api/dsh-ones/aggregate',
@@ -66,6 +70,7 @@ function request(name, body) {
     const payload = Buffer.from(JSON.stringify(body ?? {}))
     const req = {
       method: 'POST',
+      headers: { host: '127.0.0.1:55163' },
       async *[Symbol.asyncIterator]() {
         yield payload
       },
@@ -116,13 +121,72 @@ function requestImage(query) {
 // ── fake ONES ───────────────────────────────────────────────────────────────
 const calls = []
 globalThis.fetch = async (url, init) => {
-  calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined, auth: init.headers.authorization })
+  let bodyValue = init.body
+  if (typeof bodyValue === 'string') { try { bodyValue = JSON.parse(bodyValue) } catch { /* form body */ } }
+  else if (bodyValue && typeof bodyValue === 'object') { bodyValue = Object.fromEntries(bodyValue.entries ? bodyValue.entries() : []) }
+  calls.push({ url, method: init.method, body: bodyValue, auth: init.headers.authorization })
   const u = new URL(url)
   const p = u.pathname
   const ok = (data) => new Response(JSON.stringify({ code: 200, data }), { status: 200 })
 
   if (u.hostname === 'reject.ones.example.com') {
     return new Response(JSON.stringify({ code: 401, message: 'bad key' }), { status: 401 })
+  }
+
+  // Self-hosted ONES with MCP OAuth only (no API keys).
+  if (u.hostname === 'ones.pingcap.net') {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (p === '/.well-known/oauth-authorization-server' || p === '/mcp/.well-known/oauth-authorization-server') {
+      return json({
+        issuer: 'https://ones.pingcap.net/mcp',
+        authorization_endpoint: 'https://ones.pingcap.net/mcp/oauth/authorize',
+        token_endpoint: 'https://ones.pingcap.net/mcp/oauth/token',
+        registration_endpoint: 'https://ones.pingcap.net/mcp/oauth/register',
+        response_types_supported: ['code'],
+        code_challenge_methods_supported: ['S256'],
+        grant_types_supported: ['authorization_code', 'refresh_token'],
+      })
+    }
+    if (p === '/mcp/oauth/register') return json({ client_id: 'mcp-client-1', client_secret: 'mcp-client-secret', client_name: 'dsh-ones' })
+    if (p === '/mcp/oauth/token') return json({ access_token: 'mcp-token-1', refresh_token: 'mcp-refresh-1', expires_in: 3600, scope: 'openid' })
+    if (p === '/mcp') {
+      const message = JSON.parse(init.body)
+      const tool = message.params?.name
+      const args = message.params?.arguments ?? {}
+      if (message.method === 'tools/call') {
+        const okTool = (structured) => json({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured } })
+        if (tool === 'get_issue_types') {
+          return okTool({ issueTypes: [{ id: 'mcp-type-1', name: '需求' }, { id: 'mcp-type-2', name: '缺陷' }] })
+        }
+        if (tool === 'get_issue_status') {
+          return okTool({ result: 'SUCCESS', data: [{ uuid: 'mcp-status-todo', name: 'TODO' }, { uuid: 'mcp-status-done', name: 'Done' }] })
+        }
+        if (tool === 'query_issues_by_onesql') {
+          const query = String(args.query ?? '')
+          if (/uid\('mcp-type-1'\)/.test(query)) {
+            return okTool({ data: [{ type: 'item', item: { uuid: 'mcp-issue-1', display_id: 'SEC-1', title: 'MCP 需求 A', field005: { status: 'TODO' }, field004: { assignee: '黄少涛', ownerUuid: 'u9' }, field007: { typeName: '需求' }, field012: { priority: '普通' }, field054: [{ moduleUuid: 'm1', moduleName: '安全' }], field037: [], created: 1797000000000 } }] })
+          }
+          return okTool({ data: [] })
+        }
+        if (tool === 'get_issue_details') {
+          return okTool({ result: 'SUCCESS', data: { id: 'mcp-issue-1', humanReadableKey: 'SEC-1', title: 'MCP 需求 A', description: '<p>详情</p>', issueType: { id: 'mcp-type-1', name: '需求' }, status: { id: 'mcp-status-todo', name: 'TODO' }, assignee: { id: 'u9', name: '黄少涛' }, projectModules: [{ id: 'm1', name: '安全' }], publishVersion: [], createTime: 1797000000000000, url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/task/mcp-issue-1' } })
+        }
+        if (tool === 'get_list_of_issue_comments') {
+          return okTool({ result: 'SUCCESS', data: [{ uuid: 'c1', owner: { name: '黄少涛' }, text: 'MCP 评论', createTime: 1797000100000000 }] })
+        }
+        if (tool === 'get_issue_executable_workflows') {
+          return okTool({ result: 'SUCCESS', data: [{ id: 'wf-mcp-1', start: 'mcp-status-todo', end: 'mcp-status-done', name: 'Done' }] })
+        }
+        if (tool === 'execute_issue_workflow') {
+          return okTool({ result: 'SUCCESS' })
+        }
+        if (tool === 'post_issue_comment') {
+          return okTool({ result: 'SUCCESS', data: { id: 'mcp-comment-1' } })
+        }
+        return okTool({ result: 'SUCCESS' })
+      }
+      return json({ jsonrpc: '2.0', id: message.id, result: {} })
+    }
   }
 
   if (p === '/openapi/v2/project/projects') return ok({ item_list: [{ uuid: 'project-test' }] })
@@ -280,19 +344,27 @@ assert.equal(savedConfig.body.projectId, 'project-new')
 assert.equal(savedConfig.body.projectKey, 'NEW')
 assert.equal(calls.length, 1, 'existing key verifies the new config once')
 assert.ok(calls[0].url.startsWith('https://new.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
-assert.deepEqual(store.get('ones/connections'), {
-  kind: 'ones-connections',
-  activeId: 'default',
-  connections: [
+assert.deepEqual(store.get('ones/sites'), {
+  kind: 'ones-sites',
+  activeProjectRef: 'default:p-default',
+  sites: [
     {
       id: 'default',
       name: '',
       baseUrl: 'https://new.ones.example.com',
       webUrl: '',
-      teamId: 'team-new',
-      projectId: 'project-new',
-      projectKey: 'NEW',
-      issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
+      proxy: '',
+      auth: 'apiKey',
+      projects: [
+        {
+          id: 'p-default',
+          name: '',
+          teamId: 'team-new',
+          projectId: 'project-new',
+          projectKey: 'NEW',
+          issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
+        },
+      ],
     },
   ],
 })
@@ -369,7 +441,7 @@ assert.match(allQueries(), /uid\(field005\) IN \(uid\('status-todo'\), uid\('sta
 const detail = await request('detail', { id: 'issue-1' })
 assert.equal(detail.body.issue.title, '示例需求 A')
 assert.match(detail.body.issue.descriptionHtml, /<p>第一行 <a href="https:\/\/github\.com\/example\/example-repo\/pull\/1" target="_blank"/)
-assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?conn=default&amp;issue=issue-1&amp;id=att-1"[^>]*>/, 'ONES attachment images route through the proxy')
+assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?conn=default%3Ap-default&amp;issue=issue-1&amp;id=att-1"[^>]*>/, 'ONES attachment images route through the proxy')
 assert.ok(!/javascript:/i.test(detail.body.issue.descriptionHtml), 'javascript: hrefs are dropped')
 assert.ok(!/script/i.test(detail.body.issue.descriptionHtml), 'script tags and their content are dropped')
 assert.ok(detail.body.issue.hasImage, 'hasImage flag set')
@@ -464,88 +536,181 @@ assert.equal(finalStatus.body.baseUrl, 'https://nokey.ones.example.com')
 assert.equal(finalStatus.body.projectKey, '')
 
 
-// ── 多连接：另一个 ONES 站点上的项目 + 独立 Key + 切换 + 聚合 ────────────────
-await request('config', { baseUrl: 'https://ones.example.com', teamId: 'team-test', projectId: 'project-test', projectKey: 'PROJ' })
+// 之前测试可能清空了默认站点的 Key；这里恢复，后续用默认站点做多工程测试
 await request('key', { key: 'abc123456789' })
+
+// ── 多站点 / 多工程：一个站点挂多个工程标签 + 独立站点 Key + 聚合 + MCP 授权 ──
 calls.length = 0
-const created = await request('config', {
-  id: 'new',
-  name: '自建 ONES / 需求',
-  baseUrl: 'https://ones.pingcap.net/',
+// 在默认站点下新增第二个工程（同一个 sz.ones.cn，不同团队/工程），不需要再填 Key
+const multiProject = await request('project', {
+  siteId: 'default',
+  rowId: 'new',
+  name: '平台工程',
   teamId: 'team-b',
   projectId: 'project-b',
   projectKey: 'PB',
 })
-assert.equal(created.status, 200, 'second connection created')
-assert.equal(created.body.connections.length, 2, 'two connections stored')
-const createdConn = created.body.connections.find((c) => c.name === '自建 ONES / 需求')
-assert.ok(createdConn, 'new connection returned')
-assert.equal(createdConn.baseUrl, 'https://ones.pingcap.net')
-assert.equal(created.body.activeId, createdConn.id, 'new connection becomes active')
-assert.equal(created.body.baseUrl, 'https://ones.pingcap.net', 'status fields follow the active connection')
-assert.equal(created.body.configured, false, 'new connection has no key yet')
+assert.equal(multiProject.status, 200, 'second project added to the default site')
+assert.equal(multiProject.body.connections.length, 2, 'one tab per project')
+assert.equal(multiProject.body.sites.length, 1, 'still a single site')
+const projectB = multiProject.body.connections.find((c) => c.projectId === 'project-b')
+assert.ok(projectB, 'new project returned')
+assert.equal(projectB.ref, 'default:' + projectB.id)
+assert.equal(projectB.connectionId, undefined)
 
-// 新连接没有 Key 时 list 返回 428；写入独立 Key（存 ones/api-key/<id>，不覆盖默认 Key）
-const newListWithoutKey = await request('list', {})
-assert.equal(newListWithoutKey.status, 428)
+// 按工程引用查询：各自用自己的工程 id 发 ONESQL，站点 Key 共用
 calls.length = 0
-const newKey = await request('key', { key: 'newkey123456789' })
-assert.equal(newKey.status, 200)
-assert.equal(newKey.body.configured, true)
-assert.ok(calls[0].url.startsWith('https://ones.pingcap.net/openapi/v2/project/projects?teamID=team-b'))
-const storedKey = store.get('ones/api-key/' + createdConn.id)
-assert.deepEqual(storedKey, { kind: 'api-key', key: 'newkey123456789' })
-assert.equal(store.get('ones/api-key').key, 'abc123456789', 'new connection key never overwrites the default credential')
+const listB = await request('list', { connectionId: projectB.ref, includeClosed: true })
+assert.equal(listB.status, 200)
+assert.ok(calls.some((c) => c.url.includes('/onesql/query')), 'queries the project')
+const queryB = calls.filter((c) => c.url.includes('/onesql/query')).map((c) => c.body.query).join('\n')
+assert.match(queryB, /uid\('project-b'\)/, 'query filters by the new project id')
 
-// 按连接 id 查询，各自用各站的 Key
-calls.length = 0
-const customList = await request('list', { connectionId: createdConn.id, includeClosed: true })
-assert.equal(customList.status, 200)
-assert.ok(calls.some((c) => c.url.startsWith('https://ones.pingcap.net/openapi/v2/project/issueTypes?teamID=team-b')))
-assert.ok(calls.every((c) => c.auth === 'Bearer newkey123456789'), 'new connection uses its own key')
-assert.equal(customList.body.items[0].connectionId, createdConn.id, 'list items carry connection id')
-
-// 切回默认连接后，默认连接仍用自己的 Key 和自己的地址
-calls.length = 0
-const activated = await request('active', { connectionId: 'default' })
+// 切换当前工程
+const activated = await request('active', { connectionId: projectB.ref })
 assert.equal(activated.status, 200)
-assert.equal(activated.body.activeId, 'default')
-assert.equal(activated.body.baseUrl, 'https://ones.example.com')
-const defaultMeta = await request('meta')
-assert.equal(defaultMeta.status, 200)
-assert.ok(calls.some((c) => c.url.startsWith('https://ones.example.com/')))
+assert.equal(activated.body.activeId, projectB.ref)
+assert.equal(activated.body.teamId, 'team-b')
+assert.equal(activated.body.projectId, 'project-b')
+const unknownActive = await request('active', { connectionId: 'default:missing' })
+assert.equal(unknownActive.status, 404)
 
-// 聚合：每个连接一组，我的任务分别查询；单个连接失败不影响其它组
+// 聚合：每个工程一组（同一站点的两个工程分成两组），单组失败不影响其它组
 calls.length = 0
 const aggregated = await request('aggregate', { mine: 'assignee' })
 assert.equal(aggregated.status, 200)
-assert.equal(aggregated.body.groups.length, 2)
-const groupA = aggregated.body.groups.find((g) => g.id === 'default')
-const groupB = aggregated.body.groups.find((g) => g.id === createdConn.id)
-assert.equal(groupB.label, '自建 ONES / 需求')
-assert.equal(groupA.error, null, 'default group query succeeds')
-assert.equal(groupA.items.length, 1, 'default group returns its own items')
-assert.ok(groupB.error === null || typeof groupB.error === 'string', 'second group reports its own result')
-assert.ok(calls.filter((c) => c.url.includes('onesql')).length >= 2, 'both connections were queried')
-assert.ok(calls.some((c) => c.url.startsWith('https://ones.pingcap.net/')), 'aggregate queries the second site')
-assert.ok(calls.some((c) => c.url.startsWith('https://ones.example.com/')), 'aggregate queries the default site')
+assert.equal(aggregated.body.groups.length, 2, 'aggregate groups one entry per project')
+assert.ok(aggregated.body.groups.some((g) => g.id === projectB.ref))
+assert.ok(aggregated.body.groups.every((g) => typeof g.error === 'string' || g.error === null))
 
-// 某个连接暂时没有 Key 时，聚合仍返回其它组，并为该组单独报错
-await request('key', { connectionId: createdConn.id, key: '' })
-const partial = await request('aggregate', { mine: 'assignee' })
-assert.equal(partial.status, 200, 'aggregate does not fail when one connection fails')
-assert.match(partial.body.groups.find((g) => g.id === createdConn.id).error, /还没有配置 ONES API Key/)
-assert.equal(partial.body.groups.find((g) => g.id === 'default').items.length, 1, 'other groups still succeed')
+// 另建一个 MCP 站点（不填 API Key），并挂一个工程；站点级代理也一起配置
+const mcpSite = await request('config', {
+  siteId: 'new',
+  name: '自建 ONES',
+  baseUrl: 'https://ones.pingcap.net',
+  webUrl: 'https://ones.pingcap.net',
+  auth: 'mcp',
+})
+assert.equal(mcpSite.status, 200)
+assert.equal(mcpSite.body.sites.length, 2)
+const mcpSiteInfo = mcpSite.body.sites.find((s) => s.id !== 'default')
+assert.equal(mcpSiteInfo.auth, 'mcp')
+assert.equal(mcpSiteInfo.proxy, '')
+assert.equal(mcpSiteInfo.configured, false, 'MCP site auth starts unconfigured')
+const mcpProject = await request('project', {
+  siteId: mcpSiteInfo.id,
+  rowId: 'new',
+  name: '安全基础设施',
+  teamId: 'N82rF5gn',
+  projectId: 'AQJC',
+  projectKey: 'SEC',
+})
+assert.equal(mcpProject.status, 200)
+const mcpProjectInfo = mcpProject.body.connections.find((c) => c.siteId === mcpSiteInfo.id)
+assert.ok(mcpProjectInfo, 'MCP project returned')
 
-// 默认连接同时承载 MCP 共享的 ones/api-key，不允许删除
-const removeDefault = await request('remove', { connectionId: 'default' })
-assert.equal(removeDefault.status, 400, 'default connection cannot be removed')
-const removeCustom = await request('remove', { connectionId: createdConn.id })
-assert.equal(removeCustom.status, 200)
-assert.equal(removeCustom.body.connections.length, 1)
-const unknownActive = await request('active', { connectionId: 'missing-id' })
-assert.equal(unknownActive.status, 404)
-const unknownConnList = await request('list', { connectionId: 'missing-id' })
+// apiKey 站点对 key 写入校验；MCP 站点拒绝 API Key（改用授权）
+const keyRejected = await request('key', { siteId: mcpSiteInfo.id, key: 'some-key' })
+assert.equal(keyRejected.status, 400)
+assert.match(keyRejected.body.error, /MCP/)
+
+// 未授权的 MCP 工程：list 返回 428 并提示去授权
+const mcpListNoAuth = await request('list', { connectionId: mcpProjectInfo.ref })
+assert.equal(mcpListNoAuth.status, 428)
+assert.match(mcpListNoAuth.body.error, /MCP 授权/)
+
+// 授权启动：动态注册 + PKCE 授权地址；带回环回调地址
+calls.length = 0
+const started = await request('mcp/start', { siteId: mcpSiteInfo.id })
+assert.equal(started.status, 200)
+assert.match(started.body.authorizationUrl, /^https:\/\/ones\.pingcap\.net\/mcp\/oauth\/authorize\?/)
+assert.match(started.body.authorizationUrl, /code_challenge_method=S256/)
+assert.match(started.body.authorizationUrl, /client_id=/)
+
+// 代理配置：非法地址被拒绝；合法地址保存到站点并回显
+// 用当前保存的地址，仅改代理，避免触发地址变化后的远程校验
+const currentBase = (await request('status')).body.sites.find((site) => site.id === 'default').baseUrl
+const badProxy = await request('config', { siteId: 'default', baseUrl: currentBase, proxy: 'not a url' })
+assert.equal(badProxy.status, 400)
+assert.match(badProxy.body.error, /proxy/)
+const withProxy = await request('config', { siteId: 'default', baseUrl: currentBase, proxy: 'http://127.0.0.1:9' })
+assert.equal(withProxy.status, 200)
+assert.equal(withProxy.body.sites.find((site) => site.id === 'default').proxy, 'http://127.0.0.1:9', 'proxy is stored on the site')
+// 用错的代理请求会失败并报告代理错误，而不是绕过代理直连
+let proxyAttempted = false
+const originalFetch = globalThis.fetch
+globalThis.fetch = (url, init) => {
+  if (String(url).startsWith('https://ones.example.com/')) proxyAttempted = true
+  return originalFetch(url, init)
+}
+const viaProxy = await request('list', { connectionId: 'default:p-default' })
+globalThis.fetch = originalFetch
+// 列表查询失败会转成 warnings 而不是整体报错；代理不可达时错误应来自代理层
+assert.equal(viaProxy.status, 200, 'list degrades per-type query failures into warnings')
+assert.ok(viaProxy.body.warnings.some((w) => /代理/.test(w)), 'proxy failure is reported in warnings')
+assert.equal(proxyAttempted, false, 'a configured proxy prevents a direct fetch to the site')
+// 清掉代理，后面继续用直连
+await request('config', { siteId: 'default', baseUrl: currentBase, proxy: '' })
+
+// MCP 授权回调：用 authorization code 换 token 并保存；之后列表/详情/流转都走 MCP 工具
+const startAgain = await request('mcp/start', { siteId: mcpSiteInfo.id })
+const authUrl = new URL(startAgain.body.authorizationUrl)
+const stateParam = authUrl.searchParams.get('state')
+assert.ok(stateParam, 'authorization url carries state')
+const callbackRoute = routes.get('/api/dsh-ones/mcp/callback')
+assert.ok(callbackRoute, 'mcp callback route registered')
+const callbackResult = await new Promise((resolve) => {
+  const req = { method: 'GET', url: '/api/dsh-ones/mcp/callback?code=mcp-code-1&state=' + encodeURIComponent(stateParam) }
+  const res = {
+    statusCode: 0,
+    headers: {},
+    setHeader(k, v) { this.headers[k] = v },
+    end(chunk) { resolve({ status: this.statusCode, body: String(chunk || '') }) },
+  }
+  callbackRoute.handler(req, res)
+})
+assert.equal(callbackResult.status, 200, 'callback exchanges the code for tokens')
+assert.match(callbackResult.body, /授权成功/)
+assert.ok(store.get('ones/mcp/' + mcpSiteInfo.id), 'mcp tokens stored')
+
+const mcpStatus = await request('status')
+const mcpSiteAfter = mcpStatus.body.sites.find((s) => s.id === mcpSiteInfo.id)
+assert.equal(mcpSiteAfter.configured, true, 'MCP site is configured after authorization')
+
+calls.length = 0
+const mcpList = await request('list', { connectionId: mcpProjectInfo.ref })
+assert.equal(mcpList.status, 200, 'MCP list succeeds')
+assert.equal(mcpList.body.items.length, 1)
+assert.equal(mcpList.body.items[0].key, 'SEC-1')
+assert.equal(mcpList.body.items[0].connectionId, mcpProjectInfo.ref)
+assert.ok(calls.some((c) => c.url === 'https://ones.pingcap.net/mcp'), 'MCP calls hit the /mcp endpoint')
+
+const mcpDetailRes = await request('detail', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1' })
+assert.equal(mcpDetailRes.status, 200)
+assert.equal(mcpDetailRes.body.issue.title, 'MCP 需求 A')
+assert.equal(mcpDetailRes.body.issue.key, 'SEC-1')
+assert.equal(mcpDetailRes.body.comments[0].text, 'MCP 评论')
+assert.deepEqual(mcpDetailRes.body.workflows.map((w) => w.endName), ['Done'], 'workflow end state resolved to status name')
+
+const mcpMoved = await request('transition', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1', workflowId: 'wf-mcp-1' })
+assert.equal(mcpMoved.body.ok, true, 'MCP transition succeeds')
+const mcpComment = await request('comment', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1', text: '来自面板' })
+assert.equal(mcpComment.status, 200)
+
+// 聚合把所有工程（两个默认站点工程 + 一个 MCP 工程）分成三组，各自独立
+const aggAll = await request('aggregate', { mine: 'assignee' })
+assert.equal(aggAll.status, 200)
+assert.equal(aggAll.body.groups.length, 3, 'aggregate includes every project across sites')
+const mcpGroup = aggAll.body.groups.find((g) => g.id === mcpProjectInfo.ref)
+assert.ok(mcpGroup && mcpGroup.items.length === 1, 'MCP project group has its own items')
+assert.ok(aggAll.body.groups.filter((g) => g.id !== mcpProjectInfo.ref).every((g) => typeof g.error === 'string' || g.error === null))
+
+// 默认站点不能删除；最后一个工程/站点保护
+const removeDefaultSite = await request('remove-site', { siteId: 'default' })
+assert.equal(removeDefaultSite.status, 400)
+const removeSecondProject = await request('remove-project', { connectionId: projectB.ref })
+assert.equal(removeSecondProject.status, 200)
+const unknownConnList = await request('list', { connectionId: 'default:missing' })
 assert.equal(unknownConnList.status, 404)
 
 console.log('ALL HOST CHECKS PASSED')

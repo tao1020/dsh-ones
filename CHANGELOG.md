@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.0 — 2026-12-18
+
+- **站点 + 多工程模型**：设置页改为占满面板的双栏布局（左侧站点/工程列表，右侧编辑），一个 ONES 站点下可以挂多个「团队 + 工程」，面板顶部每个工程一个标签页。
+  - 站点保存 `baseUrl` / `webUrl` / `proxy` / `auth`（API Key 或 MCP 授权）；工程保存 `teamId` / `projectId` / `projectKey` / 显示名。
+  - 旧的 `ones/config`、`ones/connections` 自动迁移为默认站点/工程，无需手动处理。
+  - 默认站点（承载 MCP 共享 API Key）不可删除；删除站点或工程需二次确认。
+- **MCP 授权认证**：不提供个人 API Key 的 ONES 站点（如自建 `ones.pingcap.net`）可选「MCP 授权」：面板动态注册 OAuth 客户端、PKCE 授权、回环回调换 token 并自动刷新；之后的列表、详情、评论、流转全部走该站点的 `/mcp` 工具（ONESQL 查询、`get_issue_details`、`get_issue_executable_workflows`、`execute_issue_workflow`、`post_issue_comment` 等）。
+- **站点级代理**：站点配置里可填代理（如飞连 `http://127.0.0.1:18888`），宿主端对该站点的所有请求（OpenAPI、MCP 工具、附件）都走该代理，填了代理不会绕过直连。
+- 工程标签页切换当前工程；聚合视图按工程分组；缓存、状态流转、评论、右键操作都带上 `siteId:projectId` 工程引用。
+
 ## 0.15.0 — 2026-12-18
 
 - **多 ONES 连接 / 多个项目**：同一个面板里可以维护多个连接（每个连接 = 一个 ONES 站点上的一个工程），每个连接有自己的 API Key 和一份配置。
