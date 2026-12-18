@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.2 — 2026-12-18
+
+- **修复 MCP 授权完成后设置页状态不更新、仍显示红色「未认证」**：`mcp/start` 后用 `window.open` 打开授权页，授权成功时 token 其实已经存进 `ones/mcp/<siteId>`，但设置页只在打开时读过一次 `status`，从授权标签页切回来没有重新拉取。
+  - 设置页现在监听 `window.focus` 和 `document.visibilitychange`（回到页面时重新调用 `status`），并在等待授权期间每 2 秒轮询一次，认证成功后自动停止轮询并刷新为绿色「已认证」，无需手动刷新/重开面板。
+
 ## 0.18.1 — 2026-12-18
 
 - **修复 MCP 授权回调 `forbidden`**：ONES 授权后从 `ones.pingcap.net` 跨站跳回 `http://127.0.0.1:55163/api/dsh-ones/mcp/callback`，DSH webServer 的请求来源检查（`Sec-Fetch-Site: cross-site` / 跨 origin）在路由前直接返回 403 `forbidden`，与代理无关。
