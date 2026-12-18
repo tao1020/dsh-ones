@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.1 — 2026-12-18
+
+- **修复 MCP 授权回调 `forbidden`**：ONES 授权后从 `ones.pingcap.net` 跨站跳回 `http://127.0.0.1:55163/api/dsh-ones/mcp/callback`，DSH webServer 的请求来源检查（`Sec-Fetch-Site: cross-site` / 跨 origin）在路由前直接返回 403 `forbidden`，与代理无关。
+  - 回调不再挂 `/api/dsh-ones/mcp/callback`；`mcp/start` 时插件在 127.0.0.1 起一次性 HTTP loopback 监听（OS 选随机端口），`redirect_uri` 指向 `http://127.0.0.1:<port>/callback`，收到回调换完 token 即关闭。每次授权用该 redirect_uri 动态注册新客户端。
+- 测试改为真实请求 loopback 回调地址，验证 redirect_uri 是 `127.0.0.1:<随机端口>/callback` 且不再注册 webServer 回调路由。
+
 ## 0.18.0 — 2026-12-18
 
 - **修复保存站点报「请填写 teamId / invalid team ID」**：宿主 `saveSite` 的旧单连接兼容分支把 `teamId` 字段误当成旧式调用（应同时带 `projectId`），导致新增站点（客户端会传空 `teamId`）被拦。现在只有请求带 `projectId` 字段时才走旧式兼容，单纯保存站点不再要求团队 ID。

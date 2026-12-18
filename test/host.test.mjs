@@ -635,6 +635,9 @@ assert.equal(started.status, 200)
 assert.match(started.body.authorizationUrl, /^https:\/\/ones\.pingcap\.net\/mcp\/oauth\/authorize\?/)
 assert.match(started.body.authorizationUrl, /code_challenge_method=S256/)
 assert.match(started.body.authorizationUrl, /client_id=/)
+const startedRedirect = new URL(started.body.authorizationUrl).searchParams.get('redirect_uri')
+assert.match(startedRedirect, /^http:\/\/127\.0\.0\.1:\d+\/callback$/, 'callback uses a loopback redirect, not the DSH web route')
+assert.equal(routes.get('/api/dsh-ones/mcp/callback'), undefined, 'no webServer callback route (DSH rejects cross-site navigations with 403)')
 
 // 代理配置：非法地址被拒绝；合法地址保存到站点并回显
 // 用当前保存的地址，仅改代理，避免触发地址变化后的远程校验
@@ -662,22 +665,27 @@ assert.equal(proxyAttempted, false, 'a configured proxy prevents a direct fetch 
 await request('config', { siteId: 'default', baseUrl: currentBase, proxy: '' })
 
 // MCP 授权回调：用 authorization code 换 token 并保存；之后列表/详情/流转都走 MCP 工具
+// 回调由插件自己的 loopback listener 接收（DSH webServer 会 403 掉跨站 navigate），所以直接请求那个 URL。
+async function httpGet(target) {
+  const { request: httpRequest } = await import('node:http')
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(target, (res) => {
+      const chunks = []
+      res.on('data', (c) => chunks.push(c))
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
 const startAgain = await request('mcp/start', { siteId: mcpSiteInfo.id })
 const authUrl = new URL(startAgain.body.authorizationUrl)
 const stateParam = authUrl.searchParams.get('state')
 assert.ok(stateParam, 'authorization url carries state')
-const callbackRoute = routes.get('/api/dsh-ones/mcp/callback')
-assert.ok(callbackRoute, 'mcp callback route registered')
-const callbackResult = await new Promise((resolve) => {
-  const req = { method: 'GET', url: '/api/dsh-ones/mcp/callback?code=mcp-code-1&state=' + encodeURIComponent(stateParam) }
-  const res = {
-    statusCode: 0,
-    headers: {},
-    setHeader(k, v) { this.headers[k] = v },
-    end(chunk) { resolve({ status: this.statusCode, body: String(chunk || '') }) },
-  }
-  callbackRoute.handler(req, res)
-})
+const loopbackRedirect = new URL(authUrl.searchParams.get('redirect_uri'))
+assert.equal(loopbackRedirect.hostname, '127.0.0.1')
+assert.match(loopbackRedirect.pathname, /^\/callback$/)
+const callbackResult = await httpGet(`${loopbackRedirect.origin}${loopbackRedirect.pathname}?code=mcp-code-1&state=${encodeURIComponent(stateParam)}`)
 assert.equal(callbackResult.status, 200, 'callback exchanges the code for tokens')
 assert.match(callbackResult.body, /授权成功/)
 assert.ok(store.get('ones/mcp/' + mcpSiteInfo.id), 'mcp tokens stored')
