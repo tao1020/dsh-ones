@@ -35,6 +35,14 @@ function assertCredentialRecord(key, record) {
   assert.deepEqual(JSON.parse(JSON.stringify(record)), record, `record ${key} survives a JSON round trip`)
 }
 
+function assertCredentialKey(key) {
+  const segments = key.split('/')
+  assert.equal(segments.length, 2, `credential key ${key} has exactly two segments`)
+  for (const segment of segments) {
+    assert.match(segment, /^[a-z][a-z0-9-]*$/, `credential key ${key} matches the two-segment grammar`)
+  }
+}
+
 const ctx = {
   effect(fn) {
     fn()
@@ -53,9 +61,11 @@ const ctx = {
   },
   credentials: {
     async readRecord(key) {
+      assertCredentialKey(key)
       return store.get(key)
     },
     async modifyRecord(key, mutate) {
+      assertCredentialKey(key)
       const next = await mutate(store.get(key))
       if (next) {
         assertCredentialRecord(key, next)
@@ -64,6 +74,7 @@ const ctx = {
       return next
     },
     async deleteRecord(key) {
+      assertCredentialKey(key)
       store.delete(key)
     },
   },
@@ -728,7 +739,7 @@ assert.match(loopbackRedirect.pathname, /^\/callback$/)
 const callbackResult = await httpGet(`${loopbackRedirect.origin}${loopbackRedirect.pathname}?code=mcp-code-1&state=${encodeURIComponent(stateParam)}`)
 assert.equal(callbackResult.status, 200, 'callback exchanges the code for tokens')
 assert.match(callbackResult.body, /授权成功/)
-const mcpKey = 'ones/mcp/' + mcpSiteInfo.id
+const mcpKey = 'ones/mcp-' + mcpSiteInfo.id
 const mcpGrant = store.get(mcpKey)
 assert.equal(mcpGrant?.kind, 'grant', 'mcp tokens stored as a supported grant record')
 assert.equal(mcpGrant.payload.accessToken, 'mcp-token-1')
@@ -851,6 +862,7 @@ assert.equal(legacySite.status, 200)
 const legacyInfo = legacySite.body.sites.find((x) => x.name === 'API key site')
 assert.ok(legacyInfo)
 await request('key', { siteId: legacyInfo.id, key: 'abc123456789' })
+assert.equal(store.get('ones/api-key-' + legacyInfo.id)?.kind, 'api-key', 'non-default site key uses a valid two-segment key')
 calls.length = 0
 const picked = await request('site/projects', { siteId: legacyInfo.id, teamId: 'team-pick' })
 assert.equal(picked.status, 200, 'site/projects accepts a team id from the picker')

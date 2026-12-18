@@ -1,10 +1,17 @@
 # Changelog
 
+## 0.18.5 — 2026-12-18
+
+- **修正凭据记录 key 为 DSH 要求的两段式 `<scope>/<id>`（每段匹配 `^[a-z][a-z0-9-]*$`）**：0.18.4 仍使用 `ones/mcp/<siteId>` 和非默认站点的 `ones/api-key/<siteId>`，三段 key 会被 `parseCredentialKey` 拒绝，导致 MCP 授权回调/刷新或非默认站点保存 Key 失败。
+  - MCP OAuth token 记录 key 改为 `ones/mcp-<siteId>`（kind 仍是 `grant`，token 数据在 `payload`）。
+  - 非默认站点 API Key 记录 key 改为 `ones/api-key-<siteId>`；默认站点仍用 `ones/api-key` 与 MCP 服务共享。
+  - 测试的 credentials mock 增加两段式 key 语法校验，并覆盖非默认站点保存 Key 与 MCP 授权的 grant 存储/刷新。
+
 ## 0.18.4 — 2026-12-18
 
 - **修复保存 ONES 设置后 DSH 无法启动**：旧版把站点配置和 MCP token 写进 Harness 凭据库的自定义记录 kind（`ones/sites`、`ones/mcp/<siteId>`，旧版还有 `ones/config`、`ones/connections`）。DSH 0.3.0-rc.4 的 `dsh-credentials-local` 启动时只接受内置 `api-key` / `grant`，遇到未知 kind 直接抛错，导致 desktop `credentials/describe` RPC 失败、窗口报 `desktop welcome: Web RPC failed`。
   - 站点/工程配置改存插件自有文件 `$DSH_HOME/data/dsh-ones/sites.json`（跟随 `DSH_HOME`，文件权限 0600，临时文件+原子 rename 写入）；不再占用凭据库。
-  - MCP OAuth token 改存 DSH 合法的 `grant` 记录：key 仍为 `ones/mcp/<siteId>`，数据放在 `payload`，授权回调与刷新都写这一格式；API Key 继续用内置 `api-key` 记录。
+  - MCP OAuth token 改存 DSH 合法的 `grant` 记录，数据放在 `payload`，授权回调与刷新都写这一格式；API Key 继续用内置 `api-key` 记录。（记录 key 在 0.18.5 修正为两段式 `ones/mcp-<siteId>`。）
   - 不再从凭据库读取旧自定义 kind（这些记录会让 DSH 启动阶段就失败，插件代码来不及加载）。**升级提示**：若 `.credentials.yaml` 的 `records` 里仍有 `ones/sites`、`ones/config`、`ones/connections` 或 `ones/mcp/*` 且 `kind` 为自定义值，请先备份文件再移除这些记录，DSH 才能启动；站点配置在面板设置里重新保存，或把旧 `ones/sites` 内容转为 `sites.json`（`{ version: 1, activeProjectRef, sites }`）。
   - 测试的 credentials mock 改为只接受带合法字段的 `api-key` / `grant` 记录；新增站点文件内容与 0600 权限、校验失败不落盘、MCP token 刷新仍写 `grant` 的回归断言。
 
