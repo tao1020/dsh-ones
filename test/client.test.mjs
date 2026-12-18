@@ -130,22 +130,23 @@ const enSettings = renderToStaticMarkup(
     initialInfo: {
       configured: true,
       masked: 'abc••••7890',
-      baseUrl: '',
-      teamId: '',
-      projectId: '',
-      projectKey: '',
+      baseUrl: 'https://ones.example.com',
+      teamId: 'team-test',
+      projectId: 'project-test',
+      projectKey: 'PROJ',
       connectionConfigured: false,
     },
   }),
 )
 assert.match(enSettings, />Settings<\/h2>/, 'english settings title')
+assert.match(enSettings, /Add site/, 'english add-site label')
 assert.match(enSettings, /Site/, 'english site section')
-assert.match(enSettings, /Project/, 'english project section')
 assert.match(enSettings, /ONES URL/, 'english baseUrl label')
 assert.match(enSettings, /Team ID/, 'english teamId label')
-assert.match(enSettings, /Project ID/, 'english projectId label')
-assert.match(enSettings, /Project key \(optional\)/, 'english projectKey label')
-assert.match(enSettings, /Save project/, 'english save project button')
+assert.match(enSettings, /Authentication/, 'english auth field')
+assert.match(enSettings, /API Key/, 'english API key option')
+assert.match(enSettings, /Proxy \(optional\)/, 'english proxy field')
+assert.match(enSettings, /Tracked projects/, 'english tracked section')
 assert.match(enSettings, /aria-label="Help"/, 'english help label')
 
 // 回归守卫：列表请求必须转发多选负责人（曾经漏传 owners，导致筛选看起来没生效）
@@ -232,20 +233,25 @@ assert.ok((multiPanel.match(/class="dso-tab"/g) ?? []).length >= 2, 'one tab per
 const settingsMulti = renderToStaticMarkup(
   react.createElement(main.component, { initialInfo: { ...multiInfo, configured: false } }),
 )
-assert.match(settingsMulti, /站点与工程/, 'site/project navigation column renders')
+assert.match(settingsMulti, /站点与工程/, 'site navigation renders')
 assert.match(settingsMulti, /新增站点/, 'add-site button renders')
-assert.match(settingsMulti, /新增工程/, 'add-project button renders')
-assert.match(settingsMulti, /安全基础设施/, 'project appears in the settings navigation')
-assert.match(settingsMulti, /保存工程/, 'save-project button renders')
-assert.match(settingsMulti, /删除工程/, 'remove-project action renders')
-assert.match(source, /call\('config', \{/, 'site save posts to the config route')
-assert.match(source, /call\('project', \{/, 'project save posts to the project route')
-assert.match(source, /call\('remove-project', \{ connectionId: project\.ref \}\)/, 'project removal posts its ref')
+assert.match(settingsMulti, /站点配置/, 'site config step renders')
+assert.match(settingsMulti, /跟踪的工程/, 'tracked-projects section renders')
+assert.match(settingsMulti, /安全基础设施/, 'tracked project rows render')
+assert.match(settingsMulti, /选择工程/, 'pick-projects button renders')
+assert.match(settingsMulti, /MCP 授权/, 'MCP auth option renders')
+assert.match(settingsMulti, /保存连接/, 'save-site button renders')
+assert.match(source, /call\('site\/projects', \{ siteId: site\.id \}\)/, 'site-project picker fetches all site projects')
+assert.match(source, /call\('track', \{ siteId: site\.id, projects: picked \}\)/, 'multi-select save posts tracked projects')
+assert.match(source, /call\('config', payload\)/, 'site save posts to the config route')
 assert.match(source, /call\('remove-site', \{ siteId: site\.id \}\)/, 'site removal posts the site id')
 assert.match(source, /call\('active', \{ connectionId \}\)/, 'tab switch posts the project ref')
 assert.match(source, /call\('aggregate', \{ mine: aggMine \}\)/, 'aggregate mode calls the aggregate route')
 assert.match(source, /call\('mcp\/start', \{ siteId: site\.id \}\)/, 'MCP authorization posts the site id')
 assert.match(source, /call\('key', \{ siteId: site\.id, key:/, 'API key save posts the site id')
+assert.match(source, /value: siteForm\.teamId/, 'API-key mode exposes the site team id for listing projects')
+assert.match(source, /trackedIds/, 'tracked project ids drive the multi-select picker')
+assert.ok(!/call\('project',/.test(source), 'manual per-project form is retired')
 assert.match(source, /connectionId,/, 'list request carries the project ref')
 assert.match(source, /listCacheKey\(connectionId, signature\)/, 'list cache keyed by project ref')
 assert.match(source, /detailKey\(connectionId, id\)/, 'detail cache keyed by project ref')

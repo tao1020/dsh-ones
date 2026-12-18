@@ -51,6 +51,8 @@ const PATHS = {
   active: '/api/dsh-ones/active',
   project: '/api/dsh-ones/project',
   'remove-project': '/api/dsh-ones/remove-project',
+  'site/projects': '/api/dsh-ones/site/projects',
+  'track': '/api/dsh-ones/track',
   'remove-site': '/api/dsh-ones/remove-site',
   'mcp/start': '/api/dsh-ones/mcp/start',
   'mcp/logout': '/api/dsh-ones/mcp/logout',
@@ -168,6 +170,12 @@ globalThis.fetch = async (url, init) => {
           }
           return okTool({ data: [] })
         }
+        if (tool === 'search_for_projects') {
+          return okTool({ result: 'SUCCESS', data: { list: [
+            { id: 'AQJC', name: '安全基础设施', url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/project/AQJC', isArchive: false },
+            { id: 'PROJ2', name: '平台工程', url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/project/PROJ2', isArchive: false },
+          ] } })
+        }
         if (tool === 'get_issue_details') {
           return okTool({ result: 'SUCCESS', data: { id: 'mcp-issue-1', humanReadableKey: 'SEC-1', title: 'MCP 需求 A', description: '<p>详情</p>', issueType: { id: 'mcp-type-1', name: '需求' }, status: { id: 'mcp-status-todo', name: 'TODO' }, assignee: { id: 'u9', name: '黄少涛' }, projectModules: [{ id: 'm1', name: '安全' }], publishVersion: [], createTime: 1797000000000000, url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/task/mcp-issue-1' } })
         }
@@ -189,7 +197,7 @@ globalThis.fetch = async (url, init) => {
     }
   }
 
-  if (p === '/openapi/v2/project/projects') return ok({ item_list: [{ uuid: 'project-test' }] })
+  if (p === '/openapi/v2/project/projects') return ok({ list: [{ id: 'project-test', name: '测试工程' }, { id: 'project-test-2', name: '测试工程二' }] })
   if (p === '/openapi/v2/project/issueTypes') {
     return ok({ items: [
       { item: { id: 'type-req', name: '需求' } },
@@ -354,6 +362,7 @@ assert.deepEqual(store.get('ones/sites'), {
       baseUrl: 'https://new.ones.example.com',
       webUrl: '',
       proxy: '',
+      teamId: 'team-new',
       auth: 'apiKey',
       projects: [
         {
@@ -712,5 +721,47 @@ const removeSecondProject = await request('remove-project', { connectionId: proj
 assert.equal(removeSecondProject.status, 200)
 const unknownConnList = await request('list', { connectionId: 'default:missing' })
 assert.equal(unknownConnList.status, 404)
+
+// 站点级拉取工程列表 + 多选跟踪工程
+// API Key 站点：按站点团队 ID 拉兄弟工程
+calls.length = 0
+const apiSiteProjects = await request('site/projects', { siteId: 'default' })
+assert.equal(apiSiteProjects.status, 200, 'API-key site lists its projects')
+assert.ok(apiSiteProjects.body.projects.length >= 2, 'returns the site projects')
+assert.ok(apiSiteProjects.body.projects.every((p) => p.teamId && p.projectId && p.name), 'projects carry team id, project id and name')
+
+// MCP 站点：一次授权后列出所有工程（teamId 从工程 URL 解析）
+const mcpSiteProjects = await request('site/projects', { siteId: mcpSiteInfo.id })
+assert.equal(mcpSiteProjects.status, 200, 'MCP site lists all projects after authorization')
+assert.deepEqual(mcpSiteProjects.body.projects.map((p) => [p.id, p.teamId, p.name]), [
+  ['AQJC', 'N82rF5gn', '安全基础设施'],
+  ['PROJ2', 'N82rF5gn', '平台工程'],
+])
+
+// 多选跟踪：替换站点跟踪的工程集合
+const tracked = await request('track', {
+  siteId: mcpSiteInfo.id,
+  projects: [
+    { projectId: 'AQJC', teamId: 'N82rF5gn', name: '安全基础设施' },
+    { projectId: 'PROJ2', teamId: 'N82rF5gn', name: '平台工程' },
+  ],
+})
+assert.equal(tracked.status, 200)
+const trackedSite = tracked.body.sites.find((s) => s.id === mcpSiteInfo.id)
+assert.equal(trackedSite.projects.length, 2, 'two tracked projects saved')
+assert.deepEqual(trackedSite.projects.map((p) => p.projectId), ['AQJC', 'PROJ2'])
+assert.ok(tracked.body.connections.some((c) => c.siteId === mcpSiteInfo.id && c.projectId === 'AQJC'), 'tracked project appears as a tab')
+
+// 缩回只跟踪一个工程：移除的工程不再出现在标签里
+const trackedOne = await request('track', {
+  siteId: mcpSiteInfo.id,
+  projects: [{ projectId: 'AQJC', teamId: 'N82rF5gn', name: '安全基础设施' }],
+})
+assert.equal(trackedOne.status, 200)
+assert.equal(trackedOne.body.sites.find((s) => s.id === mcpSiteInfo.id).projects.length, 1)
+
+// 站点地址为空时拉取工程失败给出明确错误
+const emptySite = await request('config', { siteId: 'new', name: '', baseUrl: '', webUrl: '', proxy: '', auth: 'apiKey' })
+assert.equal(emptySite.status, 400, 'creating a site needs a baseUrl')
 
 console.log('ALL HOST CHECKS PASSED')

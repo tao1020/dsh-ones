@@ -23,19 +23,20 @@ dsh plugin install /path/to/dsh-ones
 
 ## 配置
 
-面板右上角「设置」会打开占满面板的**双栏设置页**：左侧是站点与工程列表，右侧编辑当前选中的站点或工程。
+面板右上角「设置」会打开占满面板的**双栏设置页**：左侧是站点列表，右侧按「1 站点配置 → 2 认证 → 3 跟踪的工程」三步分区编辑。
 
 1. **站点**：一个站点 = 一个 ONES 部署。填 `baseUrl`（ONES 地址，如 `https://sz.ones.cn`）、可选 `webUrl`（「在 ONES 打开」的网页地址，留空时由 `baseUrl` 去掉 `sz.` 前缀得到）、可选 `proxy`（内网 ONES 用的代理，如飞连 `http://127.0.0.1:18888`，留空直连）、`auth`（认证方式）。
-2. **认证方式（按站点选）**：
-   - **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌，粘贴到站点设置里。默认站点用 `ones/api-key`（与 MCP 服务共享），其他站点用 `ones/api-key/<siteId>`。
-   - **MCP 授权**：适用于不提供个人 API Key 的站点（例如自建 `ones.pingcap.net`）。点「通过 MCP 授权」→ 浏览器打开该站点 MCP OAuth 授权页 → 用飞书登录并同意 → 回环回调把 token 存到 `ones/mcp/<siteId>`；过期自动刷新。此后面板的列表/详情/评论/流转都改走该站点的 `/mcp` 工具（`query_issues_by_onesql、`get_issue_details`、`get_issue_executable_workflows`、`execute_issue_workflow`、`post_issue_comment` 等）。
-3. **工程**：每个站点下可加多个工程（`teamId` + `projectId`，可选 `projectKey` 和显示名），面板顶部每个工程一个标签页，点击切换。`issueTypeIds` 仍在插件 config 里配置。
-4. **存储与兼容**：站点和工程存在 Harness 凭据库 `ones/sites`；旧的单连接 `ones/config` 或 `ones/connections` 会自动迁移为默认站点/工程，无需手动处理。默认站点承载 MCP 共享的 API Key，不能删除；删除站点/工程需在设置页二次点击确认。
+   - 点「新增站点」进入草稿，填完点「保存连接」才会创建，不再一打开就保存报错。
+2. **认证（站点级）**：
+   - **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌，粘贴到站点设置里。默认站点用 `ones/api-key`（与 MCP 服务共享），其他站点用 `ones/api-key/<siteId>`；此时在站点配置里填 `teamId`，宿主用它列出该团队下的全部工程。
+   - **MCP 授权**：适用于不提供个人 API Key 的站点（例如自建 `ones.pingcap.net`）。点「通过 MCP 授权」→ 浏览器打开该站点 MCP OAuth 授权页 → 用飞书登录并同意 → 回环回调把 token 存到 `ones/mcp/<siteId>`；过期自动刷新。**授权是站点级的，授权一次就能列出该站点下的全部工程**（`search_for_projects`）；此后面板的列表/详情/评论/流转都走该站点的 `/mcp` 工具。
+3. **跟踪的工程**：认证完成后点「选择工程」拉取该站点的全部工程，在列表里**多选**想跟踪的工程并保存（`POST /api/dsh-ones/track`）；顶部每个被选中的工程一个标签页，点击切换。移除某个工程只是不再跟踪它。`issueTypeIds` 仍在插件 config 里配置。
+4. **存储与兼容**：站点和工程存在 Harness 凭据库 `ones/sites`；旧的单连接 `ones/config` 或 `ones/connections` 会自动迁移为默认站点/工程，无需手动处理。默认站点承载 MCP 共享的 API Key，不能删除；删除站点需在设置页二次点击确认。
 5. **profile 默认值**：插件 config 里的 `baseUrl` / `teamId` / `projectId` / `projectKey` 作为默认站点/工程的初始值，仅在还没有保存过配置时生效。
 
 ## 多站点与聚合视图
 
-- 站点级代理：连接内网 ONES 时在站点里填 `proxy`，宿主端所有该站点的请求（REST、MCP、附件）都走该代理；测试会校验「填了代理就不会绕过代理直连」。
+- 站点级代理：连接内网 ONES 时在站点里填 `proxy`，宿主端所有该站点的请求（OpenAPI、MCP 工具、附件）都走该代理；测试会校验「填了代理就不会绕过代理直连」。
 - 顶部工程标签页直接切换当前工程；之前保存的默认站点/工程自动作为第一个标签。
 - 顶部「聚合」按钮：按工程分组列出「我负责的 / 我创建的」工作项，可切换这两种范围；每组单独显示条数与错误。
 - 列表缓存与详情缓存按工程引用（`siteId:projectId`）隔离；写操作（状态流转、评论）和右键操作都带上该工作项所属的工程引用。
