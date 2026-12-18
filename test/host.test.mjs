@@ -764,4 +764,38 @@ assert.equal(trackedOne.body.sites.find((s) => s.id === mcpSiteInfo.id).projects
 const emptySite = await request('config', { siteId: 'new', name: '', baseUrl: '', webUrl: '', proxy: '', auth: 'apiKey' })
 assert.equal(emptySite.status, 400, 'creating a site needs a baseUrl')
 
+// 新建站点只带空 teamId（设置页保存站点时的实际请求）不应报「请填写 teamId」
+const brandNew = await request('config', {
+  siteId: 'new',
+  name: '内网 ones',
+  baseUrl: 'https://ones2.pingcap.net',
+  webUrl: 'https://ones2.pingcap.net',
+  proxy: 'http://127.0.0.1:18888',
+  teamId: '',
+  auth: 'mcp',
+})
+assert.equal(brandNew.status, 200, 'a new MCP site saves without a teamId')
+const brandInfo = brandNew.body.sites.find((x) => x.baseUrl === 'https://ones2.pingcap.net')
+assert.ok(brandInfo, 'new site returned')
+assert.equal(brandInfo.auth, 'mcp')
+
+// API Key 站点：site/projects 支持临时传 teamId（第三步选择工程时填写），无需先保存到站点
+const legacySite = await request('config', {
+  siteId: 'new',
+  name: 'API key site',
+  baseUrl: 'https://ones.example.com',
+  webUrl: '',
+  proxy: '',
+  teamId: '',
+  auth: 'apiKey',
+})
+assert.equal(legacySite.status, 200)
+const legacyInfo = legacySite.body.sites.find((x) => x.name === 'API key site')
+assert.ok(legacyInfo)
+await request('key', { siteId: legacyInfo.id, key: 'abc123456789' })
+calls.length = 0
+const picked = await request('site/projects', { siteId: legacyInfo.id, teamId: 'team-pick' })
+assert.equal(picked.status, 200, 'site/projects accepts a team id from the picker')
+assert.ok(calls.some((c) => c.url.includes('projects?teamID=team-pick')), 'uses the picker team id to list projects')
+
 console.log('ALL HOST CHECKS PASSED')

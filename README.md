@@ -23,14 +23,13 @@ dsh plugin install /path/to/dsh-ones
 
 ## 配置
 
-面板右上角「设置」会打开占满面板的**双栏设置页**：左侧是站点列表，右侧按「1 站点配置 → 2 认证 → 3 跟踪的工程」三步分区编辑。
+面板右上角「设置」会打开占满面板的双栏设置页：左侧是站点列表，右侧是三张按顺序完成的卡片（**站点配置 → 认证 → 跟踪的工程**）。流程是逐步的——先保存站点并完成认证，认证成功后才能列出该站点的团队/工程供勾选。
 
-1. **站点**：一个站点 = 一个 ONES 部署。填 `baseUrl`（ONES 地址，如 `https://sz.ones.cn`）、可选 `webUrl`（「在 ONES 打开」的网页地址，留空时由 `baseUrl` 去掉 `sz.` 前缀得到）、可选 `proxy`（内网 ONES 用的代理，如飞连 `http://127.0.0.1:18888`，留空直连）、`auth`（认证方式）。
-   - 点「新增站点」进入草稿，填完点「保存连接」才会创建，不再一打开就保存报错。
+1. **站点**：一个站点 = 一个 ONES 部署。填 `baseUrl`（ONES 地址，如 `https://sz.ones.cn`）、可选 `webUrl`（「在 ONES 打开」的网页地址，留空时由 `baseUrl` 去掉 `sz.` 前缀得到）、可选 `proxy`（内网 ONES 用的代理，如飞连 `http://127.0.0.1:18888`，留空直连）、`auth`（API Key 或 MCP 授权）。点「新增站点」进入草稿，填完点「保存连接」才创建。
 2. **认证（站点级）**：
-   - **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌，粘贴到站点设置里。默认站点用 `ones/api-key`（与 MCP 服务共享），其他站点用 `ones/api-key/<siteId>`；此时在站点配置里填 `teamId`，宿主用它列出该团队下的全部工程。
-   - **MCP 授权**：适用于不提供个人 API Key 的站点（例如自建 `ones.pingcap.net`）。点「通过 MCP 授权」→ 浏览器打开该站点 MCP OAuth 授权页 → 用飞书登录并同意 → 回环回调把 token 存到 `ones/mcp/<siteId>`；过期自动刷新。**授权是站点级的，授权一次就能列出该站点下的全部工程**（`search_for_projects`）；此后面板的列表/详情/评论/流转都走该站点的 `/mcp` 工具。
-3. **跟踪的工程**：认证完成后点「选择工程」拉取该站点的全部工程，在列表里**多选**想跟踪的工程并保存（`POST /api/dsh-ones/track`）；顶部每个被选中的工程一个标签页，点击切换。移除某个工程只是不再跟踪它。`issueTypeIds` 仍在插件 config 里配置。
+   - **MCP 授权**：适用于不提供个人 API Key 的站点（如自建 `ones.pingcap.net`）。点「通过 MCP 授权」→ 浏览器打开该站点 MCP OAuth 授权页 → 用飞书登录并同意 → 回环回调把 token 存到 `ones/mcp/<siteId>`，过期自动刷新。**授权是站点级的，授权一次后就能列出该站点下的全部工程**；此后面板的列表/详情/评论/流转都走该站点的 `/mcp` 工具。站点保存时不再要求填团队 ID。
+   - **API Key**：ONES 右上角头像 → 个人设置 → 个人访问令牌，粘贴保存。默认站点用 `ones/api-key`（与 MCP 服务共享），其他站点用 `ones/api-key/<siteId>`。站点无工程时可以先保存 Key，不强制远程校验团队。
+3. **跟踪的工程**：认证完成后点「选择工程」列出该站点的工程（MCP 用 `search_for_projects`；API Key 模式在弹层里填团队 ID 后按 `teamID` 查，即 `POST /api/dsh-ones/site/projects` 支持可选 `teamId`），**多选**要跟踪的工程并保存（`POST /api/dsh-ones/track`）。顶部每个被选中的工程一个标签页。移除工程只是不再跟踪它。`issueTypeIds` 仍在插件 config 里配置。
 4. **存储与兼容**：站点和工程存在 Harness 凭据库 `ones/sites`；旧的单连接 `ones/config` 或 `ones/connections` 会自动迁移为默认站点/工程，无需手动处理。默认站点承载 MCP 共享的 API Key，不能删除；删除站点需在设置页二次点击确认。
 5. **profile 默认值**：插件 config 里的 `baseUrl` / `teamId` / `projectId` / `projectKey` 作为默认站点/工程的初始值，仅在还没有保存过配置时生效。
 
