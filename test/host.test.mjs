@@ -168,6 +168,10 @@ globalThis.fetch = async (url, init) => {
           if (/uid\('mcp-type-1'\)/.test(query)) {
             return okTool({ data: [{ type: 'item', item: { uuid: 'mcp-issue-1', display_id: 'SEC-1', title: 'MCP 需求 A', field005: { status: 'TODO' }, field004: { assignee: '黄少涛', ownerUuid: 'u9' }, field007: { typeName: '需求' }, field012: { priority: '普通' }, field054: [{ moduleUuid: 'm1', moduleName: '安全' }], field037: [], created: 1797000000000 } }] })
           }
+          // 筛选选项查询（无类型过滤）：ONES MCP 要求 SELECT 带 field001（标题）才返回数据
+          if (/SELECT field001 as title/.test(query) && !/uid\(field007\)/.test(query)) {
+            return okTool({ data: [{ type: 'item', item: { uuid: 'mcp-issue-1', display_id: 'SEC-1', title: 'MCP 需求 A', field004: { assignee: '黄少涛', ownerUuid: 'u9' }, field054: [{ moduleUuid: 'm1', moduleName: '安全' }] } }] })
+          }
           return okTool({ data: [] })
         }
         if (tool === 'search_for_projects') {
@@ -701,6 +705,7 @@ assert.equal(mcpList.body.items.length, 1)
 assert.equal(mcpList.body.items[0].key, 'SEC-1')
 assert.equal(mcpList.body.items[0].connectionId, mcpProjectInfo.ref)
 assert.ok(calls.some((c) => c.url === 'https://ones.pingcap.net/mcp'), 'MCP calls hit the /mcp endpoint')
+assert.deepEqual(mcpList.body.modules, [{ id: 'm1', name: '安全', count: 1 }], 'MCP list returns module facet with its Chinese name')
 
 const mcpDetailRes = await request('detail', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1' })
 assert.equal(mcpDetailRes.status, 200)
