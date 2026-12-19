@@ -102,6 +102,7 @@ const PATHS = {
   'mcp/logout': '/api/dsh-ones/mcp/logout',
   meta: '/api/dsh-ones/meta',
   list: '/api/dsh-ones/list',
+  'reference/search': '/api/dsh-ones/reference/search',
   aggregate: '/api/dsh-ones/aggregate',
   detail: '/api/dsh-ones/detail',
   transition: '/api/dsh-ones/transition',
@@ -464,6 +465,34 @@ assert.equal(listed.body.items[0].statusName, 'TODO')
 assert.equal(listed.body.items[0].ownerName, '张三')
 assert.deepEqual(listed.body.owners.map((x) => [x.name, x.count]), [['张三', 2], ['李四', 1]])
 assert.deepEqual(listed.body.modules.map((x) => [x.name, x.count]), [['模块一', 2], ['模块二', 1]])
+
+// 对话 @ 引用：标题关键词与编号查询都返回可插入的 ONES 工作项
+calls.length = 0
+const refByTitle = await request('reference/search', { query: '示例需求 A' })
+assert.equal(refByTitle.status, 200)
+assert.deepEqual(refByTitle.body.project, { ref: 'default:p-default', name: 'PROJ' })
+assert.equal(refByTitle.body.items.length, 1, 'title search returns only the matching work item')
+assert.deepEqual(refByTitle.body.items[0], {
+  ref: 'dsh-ones:default:p-default:issue-1',
+  id: 'issue-1',
+  key: 'PROJ-686',
+  title: '示例需求 A',
+  statusName: 'TODO',
+  ownerName: '张三',
+  moduleNames: ['模块一'],
+  url: 'https://ones.example.com/project/#/team/team-test/task/issue-1',
+  connectionId: 'default:p-default',
+  projectName: 'PROJ',
+})
+assert.ok(calls.some((call) => call.url === 'https://ones.example.com/openapi/v3alpha/onesql/query?teamUUID=team-test'))
+
+const refByKey = await request('reference/search', { query: 'PROJ-738' })
+assert.equal(refByKey.status, 200)
+assert.deepEqual(refByKey.body.items.map((item) => [item.key, item.title]), [['PROJ-738', '示例需求 B']], 'issue key query matches display_id')
+
+const refNoMatch = await request('reference/search', { query: '不存在的关键词' })
+assert.equal(refNoMatch.status, 200)
+assert.deepEqual(refNoMatch.body.items, [])
 
 // 多选负责人：走 `uid(field004) IN (…)`，两个 uuid 都在条件里
 calls.length = 0

@@ -50,8 +50,26 @@ const mod = captured.factory((name) => {
 
 const injections = []
 const registrations = []
+const triggerSources = []
 const ctx = {
   get: () => undefined,
+  effect(fn) {
+    fn()
+    return () => {}
+  },
+  inject(deps, callback) {
+    if (deps.includes('inputTriggers')) {
+      callback({
+        inputTriggers: {
+          registerSource(source) {
+            triggerSources.push(source)
+            return () => {}
+          },
+        },
+        get: () => undefined,
+      })
+    }
+  },
   slots: {
     inject(key, callback) {
       injections.push(key)
@@ -70,6 +88,13 @@ mod.apply(ctx)
 
 assert.deepEqual(injections, ['sidebar.panellist', 'main'])
 assert.equal(registrations.length, 2)
+assert.equal(triggerSources.length, 1, '@ ONES work-item source registered')
+const mention = triggerSources[0]
+assert.equal(mention.trigger, '@')
+assert.equal(mention.name, 'ONES 工作项')
+assert.equal(typeof mention.candidates, 'function')
+assert.equal(typeof mention.onPick, 'function')
+assert.equal(typeof mention.codec.serialize, 'function')
 
 const [sidebar, main] = registrations
 assert.equal(sidebar.definition.name, 'sidebar.panellist')
@@ -93,6 +118,72 @@ assert.match(panel, /--dsw-alias-label-primary/, 'theme tokens are used, not lit
 assert.doesNotMatch(panel, /#[0-9a-fA-F]{6}/, 'no hardcoded hex colors in markup')
 assert.match(panel, /list|空/, 'list area renders')
 assert.match(panel, />设置<\/button>/, 'settings button renders with new label')
+
+// @ ONES work-item mention source
+const originalDocument = globalThis.document
+const originalFetch = globalThis.fetch
+globalThis.document = { baseURI: 'http://127.0.0.1:55163/' }
+const mentionCalls = []
+const mentionItem = {
+  ref: 'dsh-ones:default:p-default:issue-1',
+  id: 'issue-1',
+  key: 'PROJ-686',
+  title: '示例需求 A',
+  statusName: 'TODO',
+  ownerName: '张三',
+  moduleNames: ['模块一'],
+  url: 'https://ones.example.com/project/#/team/team-test/task/issue-1',
+  connectionId: 'default:p-default',
+  projectName: 'PROJ',
+}
+globalThis.fetch = async (url, init) => {
+  const body = JSON.parse(String(init?.body ?? '{}'))
+  mentionCalls.push({ url: String(url), body })
+  const items = body.query === '无结果' ? [] : [mentionItem]
+  return new Response(JSON.stringify({ items }), { status: 200, headers: { 'content-type': 'application/json' } })
+}
+try {
+  const rows = await mention.candidates({ sessionId: 's1' }, { query: '示例', signal: new AbortController().signal })
+  assert.equal(mentionCalls.length, 1)
+  assert.equal(mentionCalls[0].url, 'http://127.0.0.1:55163/api/dsh-ones/reference/search')
+  assert.deepEqual(mentionCalls[0].body, { query: '示例' })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].name, 'PROJ-686 示例需求 A')
+  assert.equal(rows[0].description, 'TODO · 张三 · PROJ')
+  assert.equal(rows[0].section, 'ONES 工作项')
+  const picked = mention.onPick({ candidate: rows[0] })
+  assert.deepEqual(picked, {
+    insert: {
+      source: 'ONES 工作项',
+      ref: JSON.stringify(mentionItem),
+      label: 'PROJ-686 示例需求 A',
+      clipboardText: mentionItem.url,
+    },
+  })
+  assert.equal(mention.codec.clipboardText(JSON.stringify(mentionItem)), mentionItem.url)
+  assert.equal(
+    await mention.codec.serialize(JSON.stringify(mentionItem), new AbortController().signal),
+    '[ONES 工作项 PROJ-686] 示例需求 A — 状态 TODO — 负责人 张三 — 模块 模块一 — 详情 https://ones.example.com/project/#/team/team-test/task/issue-1 — （引用自 dsh-ones 面板）',
+  )
+
+  const emptyRows = await mention.candidates({ sessionId: 's1' }, { query: '无结果', signal: new AbortController().signal })
+  assert.equal(emptyRows.length, 1)
+  assert.equal(emptyRows[0].name, '没有匹配的 ONES 工作项')
+  assert.equal(mention.onPick({ candidate: emptyRows[0] }), undefined)
+
+  const aborted = new AbortController()
+  const pending = mention.candidates({}, { query: 'old', signal: aborted.signal })
+  aborted.abort()
+  assert.deepEqual(await pending, [])
+  assert.deepEqual(await mention.candidates({}, { query: 'src/main.js', signal: new AbortController().signal }), [])
+  await assert.rejects(mention.codec.serialize(picked.insert.ref, aborted.signal), { name: 'AbortError' })
+  assert.deepEqual(await mention.candidates({ sessionId: 's1' }, { query: 'aborted', signal: aborted.signal }), [])
+  assert.equal(mentionCalls.length, 2, 'aborted request does not hit the host')
+} finally {
+  globalThis.fetch = originalFetch
+  if (originalDocument === undefined) delete globalThis.document
+  else globalThis.document = originalDocument
+}
 
 // English locale path
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true, writable: true })
