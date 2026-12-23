@@ -283,6 +283,19 @@ assert.match(source, /await call\('comment', payload\)/, 'composer posts to the 
 assert.match(source, /repliedMessageID = replyTo\['id'\]/, 'replying attaches repliedMessageID')
 assert.match(source, /sendComment\(\)/, 'Enter sends the comment')
 
+// 评估字段：列表三列、详情编辑、保存 route 与清空日期
+assert.match(source, /function hasAssessItem\(item\)/, 'list decides assessment columns from row data')
+assert.match(source, /t\('colSize'\)/, 'list header includes Size')
+assert.match(source, /t\('colPlannedDelivery'\)/, 'list header includes planned delivery date')
+assert.match(source, /t\('colCloudPlan'\)/, 'list header includes CloudPlan')
+assert.match(source, /t\('assessTitle'\)/, 'detail has an assessment fields block')
+assert.match(source, /await call\('fields', \{ id, connectionId, fields \}\)/, 'detail saves assessment fields via the fields route')
+assert.match(source, /fields\.plannedDelivery = assessDraft\.plannedDelivery/, 'date edits are sent')
+assert.match(source, /fields\.cloudPlan = assessDraft\.cloudPlan/, 'CloudPlan edits are sent')
+assert.match(source, /setAssessDraft\(\(prev\) => \(\{ \.\.\.prev, plannedDelivery: '' \}\)\)/, 'planned delivery date can be cleared')
+assert.match(source, /dso-thead' \+ \(showAssess \? ' dso-assess' : ''\)/, 'aggregate tables grow assessment columns only when rows carry them')
+assert.match(source, /dso-thead' \+ \(listShowAssess \? ' dso-assess' : ''\)/, 'main table grows assessment columns only when rows carry them')
+
 
 // 多站点 / 多工程：工程标签页、聚合按钮、缓存按连接分桶
 const multiInfo = {

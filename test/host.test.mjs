@@ -7,6 +7,7 @@ import { apply } from '../lib/index.js'
 
 const routes = new Map()
 const store = new Map()
+const promptSections = []
 const testHome = await mkdtemp(join(tmpdir(), 'dsh-ones-test-'))
 process.env.DSH_HOME = testHome
 const sitesPath = join(testHome, 'data', 'dsh-ones', 'sites.json')
@@ -57,6 +58,14 @@ const ctx = {
         },
       }
     }
+    if (name === 'systemPrompt') {
+      return {
+        section(definition) {
+          promptSections.push(definition)
+          return () => {}
+        },
+      }
+    }
     return undefined
   },
   credentials: {
@@ -88,6 +97,14 @@ apply(ctx, {
   issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
 })
 
+assert.equal(promptSections.length, 1, 'assessment guidance is contributed to the system prompt')
+assert.equal(promptSections[0].name, 'dsh-ones:assess-fields')
+assert.match(promptSections[0].text, /Size/)
+assert.match(promptSections[0].text, /计划交付日期/)
+assert.match(promptSections[0].text, /CloudPlan/)
+assert.match(promptSections[0].text, /Starter \/ Essential \/ Premium/)
+assert.match(promptSections[0].text, /没写的类型不用支持/)
+
 const PATHS = {
   status: '/api/dsh-ones/status',
   key: '/api/dsh-ones/key',
@@ -105,6 +122,7 @@ const PATHS = {
   'reference/search': '/api/dsh-ones/reference/search',
   aggregate: '/api/dsh-ones/aggregate',
   detail: '/api/dsh-ones/detail',
+  fields: '/api/dsh-ones/fields',
   transition: '/api/dsh-ones/transition',
   comment: '/api/dsh-ones/comment',
   image: '/api/dsh-ones/image',
@@ -202,6 +220,36 @@ globalThis.fetch = async (url, init) => {
       const args = message.params?.arguments ?? {}
       if (message.method === 'tools/call') {
         const okTool = (structured) => json({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured } })
+        if (tool === 'get_issue_fields') {
+          return okTool({
+            result: 'SUCCESS',
+            data: {
+              list: [
+                {
+                  uuid: '2Ws1AFC3',
+                  name: 'Size',
+                  options: [
+                    { uuid: 'DotmmjsG', value: '未评估' },
+                    { uuid: 'MTZF287r', value: 'M - 5 人天' },
+                  ],
+                },
+                { uuid: 'HCdVb4NJ', name: '计划交付日期', options: [] },
+                {
+                  uuid: 'Gi7UTy9M',
+                  name: 'CloudPlan',
+                  options: [
+                    { uuid: 'UU29waaZ', value: 'Starter' },
+                    { uuid: 'LaMM21Kg', value: 'Essential' },
+                    { uuid: 'A53PHqS6', value: 'Premium' },
+                  ],
+                },
+              ],
+            },
+          })
+        }
+        if (tool === 'update_issue') {
+          return okTool({ result: 'SUCCESS', data: { id: args.issueID } })
+        }
         if (tool === 'get_issue_types') {
           return okTool({ issueTypes: [{ id: 'mcp-type-1', name: '需求' }, { id: 'mcp-type-2', name: '缺陷' }] })
         }
@@ -226,7 +274,7 @@ globalThis.fetch = async (url, init) => {
           ] } })
         }
         if (tool === 'get_issue_details') {
-          return okTool({ result: 'SUCCESS', data: { id: 'mcp-issue-1', humanReadableKey: 'SEC-1', title: 'MCP 需求 A', description: '<p>详情</p>', issueType: { id: 'mcp-type-1', name: '需求' }, status: { id: 'mcp-status-todo', name: 'TODO' }, assignee: { id: 'u9', name: '黄少涛' }, projectModules: [{ id: 'm1', name: '安全' }], publishVersion: [], createTime: 1797000000000000, url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/task/mcp-issue-1' } })
+          return okTool({ result: 'SUCCESS', data: { id: 'mcp-issue-1', humanReadableKey: 'SEC-1', title: 'MCP 需求 A', description: '<p>详情</p>', issueType: { id: 'mcp-type-1', name: '需求' }, status: { id: 'mcp-status-todo', name: 'TODO' }, assignee: { id: 'u9', name: '黄少涛' }, projectModules: [{ id: 'm1', name: '安全' }], publishVersion: [], fieldValues: [{ fieldID: '2Ws1AFC3', type: 1, value: 'DotmmjsG' }, { fieldID: 'Gi7UTy9M', type: 16, value: ['UU29waaZ'] }], createTime: 1797000000000000, url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/task/mcp-issue-1' } })
         }
         if (tool === 'get_list_of_issue_comments') {
           return okTool({ result: 'SUCCESS', data: [{ uuid: 'c1', owner: { name: '黄少涛' }, text: 'MCP 评论', createTime: 1797000100000000 }] })
@@ -264,6 +312,30 @@ globalThis.fetch = async (url, init) => {
     }
     return ok({ items: (table[type] ?? [['x', 'TODO']]).map(([id, name]) => ({ item: { id, name } })) })
   }
+  if (p === '/openapi/v2/project/issueFields') {
+    return ok({
+      list: [
+        {
+          id: '2Ws1AFC3',
+          name: 'Size',
+          options: [
+            { id: 'DotmmjsG', value: '未评估' },
+            { id: 'MTZF287r', value: 'M - 5 人天' },
+          ],
+        },
+        { id: 'HCdVb4NJ', name: '计划交付日期', options: [] },
+        {
+          id: 'Gi7UTy9M',
+          name: 'CloudPlan',
+          options: [
+            { id: 'UU29waaZ', value: 'Starter' },
+            { id: 'LaMM21Kg', value: 'Essential' },
+            { id: 'A53PHqS6', value: 'Premium' },
+          ],
+        },
+      ],
+    })
+  }
   if (p === '/openapi/v3alpha/onesql/query') {
     // Real envelope: {result, error_code, data:{data:[{type:'item', item:{...}}]}},
     // and a field alias lands INSIDE that field's object.
@@ -287,7 +359,26 @@ globalThis.fetch = async (url, init) => {
     }
     if (type !== 'type-req') return respond([])
     const rows = [
-      { type: 'item', item: { uuid: 'issue-1', display_id: 'PROJ-686', title: '示例需求 A', field005: { status: 'TODO' }, field004: { assignee: '张三', ownerUuid: 'u1' }, field007: { typeName: '需求' }, field012: { priority: '普通' }, field054: [{ moduleUuid: 'module-1', moduleName: '模块一' }], field037: [{ releaseName: 'release-demo-1', releaseUuid: 'R1' }], created: 1765000000000 } },
+      {
+        type: 'item',
+        item: {
+          uuid: 'issue-1',
+          display_id: 'PROJ-686',
+          title: '示例需求 A',
+          field005: { status: 'TODO' },
+          field004: { assignee: '张三', ownerUuid: 'u1' },
+          field007: { typeName: '需求' },
+          field012: { priority: '普通' },
+          field054: [{ moduleUuid: 'module-1', moduleName: '模块一' }],
+          field037: [{ releaseName: 'release-demo-1', releaseUuid: 'R1' }],
+          '2Ws1AFC3': { sizeName: 'M - 5 人天' },
+          sizeId: 'MTZF287r',
+          plannedDelivery: '2026-12-23',
+          Gi7UTy9M: [{ cloudPlanName: 'Essential' }, { cloudPlanName: 'Premium' }],
+          cloudPlanRaw: ['LaMM21Kg', 'A53PHqS6'],
+          created: 1765000000000,
+        },
+      },
       { type: 'item', item: { uuid: 'issue-2', display_id: 'PROJ-738', title: '示例需求 B', field005: { status: 'Done' }, field004: { assignee: '李四', ownerUuid: 'u2' }, field007: { typeName: '需求' }, field054: [{ moduleUuid: 'module-2', moduleName: '模块二' }], created: 1764000000000 } },
     ]
     const wanted = [...query.matchAll(/uid\('([^']+)'\)/g)].map((m) => m[1])
@@ -299,8 +390,11 @@ globalThis.fetch = async (url, init) => {
     }
     return respond(rows)
   }
-  if (p === '/openapi/v2/project/issues/issue-1' && !u.searchParams.get('action')) {
-    return ok({ item: { uuid: 'issue-1', display_id: 'PROJ-686', field001: { value: '示例需求 A' }, status: { uuid: 'status-todo', name: 'TODO' }, field004: { uuid: 'u1', name: '张三' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img data-embed-type="image" data-uuid="image:ones-file:att-1" src="https://ones.example.com/project/api/project/team/team-test/res/attachment/att-1?redirect=true"><p>第一行 <a href="https://github.com/example/example-repo/pull/1">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>' } })
+  if (p === '/openapi/v2/project/issues/issue-1' && init.method === 'PUT') {
+    return ok({ id: 'issue-1' })
+  }
+  if (p === '/openapi/v2/project/issues/issue-1' && init.method === 'GET' && !u.searchParams.get('action')) {
+    return ok({ item: { uuid: 'issue-1', display_id: 'PROJ-686', field001: { value: '示例需求 A' }, status: { uuid: 'status-todo', name: 'TODO' }, field004: { uuid: 'u1', name: '张三' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img data-embed-type="image" data-uuid="image:ones-file:att-1" src="https://ones.example.com/project/api/project/team/team-test/res/attachment/att-1?redirect=true"><p>第一行 <a href="https://github.com/example/example-repo/pull/1">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>', fieldValues: [{ fieldID: '2Ws1AFC3', type: 1, value: 'MTZF287r' }, { fieldID: 'HCdVb4NJ', type: 5, value: 1798027200000 }, { fieldID: 'Gi7UTy9M', type: 16, value: ['A53PHqS6', 'LaMM21Kg'] }] } })
   }
   if (p === '/openapi/v2/project/issues/issue-1/attachments') {
     return ok({
@@ -457,6 +551,12 @@ assert.ok(calls.some((call) => call.url.startsWith('https://ones.example.com/ope
 const meta = await request('meta')
 assert.deepEqual(meta.body.types.map((x) => x.name), ['需求', '缺陷', '子任务', '发布'], 'epic filtered out')
 assert.equal(meta.body.statusesByType['type-req'].length, 5)
+assert.deepEqual(meta.body.customFields.size.options, [
+  { id: 'DotmmjsG', name: '未评估' },
+  { id: 'MTZF287r', name: 'M - 5 人天' },
+])
+assert.deepEqual(meta.body.customFields.cloudPlan.options.map((o) => o.name), ['Starter', 'Essential', 'Premium'])
+assert.equal(meta.body.customFields.plannedDelivery.kind, 'date')
 
 const listed = await request('list', { types: [], includeClosed: false })
 assert.equal(listed.body.items.length, 1, 'Done filtered out by default')
@@ -465,6 +565,21 @@ assert.equal(listed.body.items[0].statusName, 'TODO')
 assert.equal(listed.body.items[0].ownerName, '张三')
 assert.deepEqual(listed.body.owners.map((x) => [x.name, x.count]), [['张三', 2], ['李四', 1]])
 assert.deepEqual(listed.body.modules.map((x) => [x.name, x.count]), [['模块一', 2], ['模块二', 1]])
+assert.equal(listed.body.items[0].sizeName, 'M - 5 人天')
+assert.equal(listed.body.items[0].sizeId, 'MTZF287r')
+assert.equal(listed.body.items[0].plannedDelivery, '2026-12-23')
+assert.deepEqual(listed.body.items[0].cloudPlanNames, ['Essential', 'Premium'])
+assert.deepEqual(listed.body.items[0].cloudPlanIds, ['LaMM21Kg', 'A53PHqS6'])
+assert.ok(
+  calls.some(
+    (call) =>
+      call.url.includes('/onesql/query') &&
+      /2Ws1AFC3\.name as sizeName/.test(call.body.query) &&
+      /TODATE\(HCdVb4NJ, 'YYYY-MM-DD'\) as plannedDelivery/.test(call.body.query) &&
+      /Gi7UTy9M\.name as cloudPlanName/.test(call.body.query),
+  ),
+  'list query selects the assessment fields',
+)
 
 // 对话 @ 引用：标题关键词与编号查询都返回可插入的 ONES 工作项
 calls.length = 0
@@ -551,6 +666,61 @@ assert.equal(detail.body.comments.length, 1, 'deleted comments omitted from deta
 assert.deepEqual(detail.body.workflows.map((w) => w.endName), ['In Dev', 'CANCELED'])
 assert.deepEqual(detail.body.issue.releaseNames, ['release-demo-2'], 'detail merges release links')
 assert.deepEqual(detail.body.issue.moduleNames, ['模块一'], 'detail merges modules')
+assert.equal(detail.body.issue.assessPresent, true, 'assessment fields present on this work item')
+assert.equal(detail.body.issue.sizeId, 'MTZF287r')
+assert.equal(detail.body.issue.sizeName, 'M - 5 人天')
+assert.equal(detail.body.issue.plannedDelivery, '2026-12-23')
+assert.deepEqual(detail.body.issue.cloudPlanIds, ['A53PHqS6', 'LaMM21Kg'])
+assert.deepEqual(detail.body.issue.cloudPlanNames, ['Premium', 'Essential'])
+
+// 评估字段保存：REST 走 PUT + fieldValues，日期换算成 +08:00 当天 00:00 的 epoch 秒
+calls.length = 0
+const savedFields = await request('fields', {
+  id: 'issue-1',
+  fields: {
+    size: 'DotmmjsG',
+    plannedDelivery: '2026-12-24',
+    cloudPlan: ['LaMM21Kg', 'A53PHqS6', 'LaMM21Kg'],
+  },
+})
+assert.equal(savedFields.status, 200)
+assert.equal(savedFields.body.ok, true)
+const fieldPut = calls.find((call) => call.method === 'PUT' && call.url.includes('/project/issues/issue-1'))
+assert.ok(fieldPut, 'field save PUTs the ONES issue')
+assert.deepEqual(fieldPut.body, {
+  fieldValues: [
+    { fieldID: '2Ws1AFC3', type: 1, value: 'DotmmjsG' },
+    {
+      fieldID: 'HCdVb4NJ',
+      type: 2,
+      value: Math.floor(Date.parse('2026-12-24T00:00:00+08:00') / 1000),
+    },
+    { fieldID: 'Gi7UTy9M', type: 16, value: ['LaMM21Kg', 'A53PHqS6'] },
+  ],
+})
+
+calls.length = 0
+const clearedDate = await request('fields', { id: 'issue-1', fields: { plannedDelivery: '' } })
+assert.equal(clearedDate.status, 200)
+const clearPut = calls.find((call) => call.method === 'PUT' && call.url.includes('/project/issues/issue-1'))
+assert.deepEqual(clearPut.body, { fieldValues: [{ fieldID: 'HCdVb4NJ', type: 2, value: null }] })
+
+calls.length = 0
+const badSize = await request('fields', { id: 'issue-1', fields: { size: 'not-an-option' } })
+assert.equal(badSize.status, 400)
+assert.match(badSize.body.error, /Size/)
+const emptyCloudPlan = await request('fields', { id: 'issue-1', fields: { cloudPlan: [] } })
+assert.equal(emptyCloudPlan.status, 400)
+assert.match(emptyCloudPlan.body.error, /CloudPlan/)
+const badDate = await request('fields', { id: 'issue-1', fields: { plannedDelivery: '2026-02-30' } })
+assert.equal(badDate.status, 400)
+assert.match(badDate.body.error, /YYYY-MM-DD/)
+const badField = await request('fields', { id: 'issue-1', fields: { priority: 'x' } })
+assert.equal(badField.status, 400)
+assert.match(badField.body.error, /不支持/)
+const emptyFields = await request('fields', { id: 'issue-1', fields: {} })
+assert.equal(emptyFields.status, 400)
+assert.equal(calls.filter((call) => call.method === 'PUT').length, 0, 'invalid field updates never PUT')
 
 // 图片代理：GET 路由返回 ONES 附件字节；只放行 ONES 域名的临时地址
 const image = await requestImage('issue=issue-1&id=att-1')
@@ -798,6 +968,29 @@ assert.equal(mcpDetailRes.body.issue.title, 'MCP 需求 A')
 assert.equal(mcpDetailRes.body.issue.key, 'SEC-1')
 assert.equal(mcpDetailRes.body.comments[0].text, 'MCP 评论')
 assert.deepEqual(mcpDetailRes.body.workflows.map((w) => w.endName), ['Done'], 'workflow end state resolved to status name')
+assert.equal(mcpDetailRes.body.issue.assessPresent, true)
+assert.equal(mcpDetailRes.body.issue.sizeName, '未评估')
+assert.deepEqual(mcpDetailRes.body.issue.cloudPlanNames, ['Starter'])
+
+calls.length = 0
+const mcpFields = await request('fields', {
+  connectionId: mcpProjectInfo.ref,
+  id: 'mcp-issue-1',
+  fields: { size: 'MTZF287r', plannedDelivery: '2026-12-24', cloudPlan: ['A53PHqS6'] },
+})
+assert.equal(mcpFields.status, 200, 'MCP site updates assessment fields')
+const mcpUpdateCall = calls.find(
+  (call) => call.url === 'https://ones.pingcap.net/mcp' && call.body?.params?.name === 'update_issue',
+)
+assert.ok(mcpUpdateCall, 'MCP site uses update_issue')
+assert.deepEqual(mcpUpdateCall.body.params.arguments, {
+  issueID: 'mcp-issue-1',
+  fieldValues: [
+    { fieldID: '2Ws1AFC3', value: 'MTZF287r' },
+    { fieldID: 'HCdVb4NJ', value: '2026-12-24' },
+    { fieldID: 'Gi7UTy9M', value: ['A53PHqS6'] },
+  ],
+})
 
 const mcpMoved = await request('transition', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1', workflowId: 'wf-mcp-1' })
 assert.equal(mcpMoved.body.ok, true, 'MCP transition succeeds')
