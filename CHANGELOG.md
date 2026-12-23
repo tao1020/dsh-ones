@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.0 — 2026-12-23
+
+- **平凯云需求管理（RM）评估字段展示与修改**：接入 ONES 团队自定义字段 Size（`2Ws1AFC3`，单选必填）、计划交付日期（`HCdVb4NJ`，日期）、CloudPlan（`Gi7UTy9M`，多选必填）。
+  - 宿主 meta 通过 `GET /openapi/v2/project/issueFields`（MCP 站点用 `get_issue_fields`）取字段目录与选项；列表 ONESQL 选出三字段（老站点不认这些字段时自动回退基础查询）；详情用 `fieldValues` + 选项目录归一，`assessPresent` 标记当前工作项是否带这些字段。
+  - 新路由 `POST /api/dsh-ones/fields`：只更新提交的字段并校验选项/日期，REST 走 OpenAPI `PUT /project/issues/<id>` 的 `fieldValues`，MCP 站点走 `update_issue`；日期可清空。
+  - 客户端：表格行带评估数据时增加 Size / 计划交付 / CloudPlan 三列（主列表与聚合分组各自判断，其他工程保持原 6 列）；详情抽屉增加「评估字段」编辑区（单选、日期+清空、多选）和保存提示。
+- **评估约定注入系统提示词**：插件加载时通过 `ctx.systemPrompt.section()` 贡献 `dsh-ones:assess-fields`，要求接到新 ONES 需求评估后回写 Size、计划交付日期与 CloudPlan，并明确「CloudPlan 写了哪些实例类型就只支持哪些，没写的不支持」。
+- 测试：假 ONES 增加字段目录、REST PUT 记录与 MCP `get_issue_fields` / `update_issue` 模拟；覆盖列表/详情归一、保存 payload、日期清空、非法选项/日期/字段拒绝、MCP 保存路径与提示词注入；真实只读验收过 RM-47/RM-51 的读取。真实工单写入未执行，首次保存后请回读核对。
+
 ## 0.18.5 — 2026-12-18
 
 - **修正凭据记录 key 为 DSH 要求的两段式 `<scope>/<id>`（每段匹配 `^[a-z][a-z0-9-]*$`）**：0.18.4 仍使用 `ones/mcp/<siteId>` 和非默认站点的 `ones/api-key/<siteId>`，三段 key 会被 `parseCredentialKey` 拒绝，导致 MCP 授权回调/刷新或非默认站点保存 Key 失败。
