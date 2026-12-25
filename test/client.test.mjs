@@ -352,7 +352,11 @@ assert.match(source, /call\('track', \{ siteId: site\.id, projects: picked \}\)/
 assert.match(source, /call\('config', \{/, 'site save posts to the config route')
 assert.match(source, /call\('remove-site', \{ siteId: site\.id \}\)/, 'site removal posts the site id')
 assert.match(source, /call\('active', \{ connectionId \}\)/, 'tab switch posts the project ref')
-assert.match(source, /call\('aggregate', \{ mine: aggMine \}\)/, 'aggregate mode calls the aggregate route')
+assert.match(
+  source,
+  /call\(\s*'aggregate',\s*\{\s*mine: current\.mine,\s*statuses: current\.statuses,\s*creators: current\.creators,?\s*\},\s*\{ signal: controller\.signal \}/,
+  'aggregate mode sends mine/statuses/creators with an abort signal',
+)
 assert.match(source, /call\('mcp\/start', \{ siteId: site\.id \}\)/, 'MCP authorization posts the site id')
 assert.match(source, /call\('key', \{ siteId: site\.id, key:/, 'API key save posts the site id')
 assert.match(source, /value: pickTeam/, 'API-key mode lets you type a team id for listing projects')
@@ -364,9 +368,35 @@ assert.match(source, /detailKey\(connectionId, id\)/, 'detail cache keyed by pro
 assert.match(source, /dso-agg-group/, 'aggregate groups render')
 assert.match(source, /t\('aggFailed'\)/, 'per-group errors are shown in aggregate mode')
 
-console.log('ALL CLIENT CHECKS PASSED')
-
 // 回归守卫：客户端请求体必须用宿主认识的 createdFrom / createdTo 键名。
 assert.match(source, /createdFrom: bounds\.from/, 'client sends createdFrom to host')
 assert.match(source, /createdTo: bounds\.to/, 'client sends createdTo to host')
 assert.ok(!/\{\.\.\.\(rangeBounds\(/.test(source), 'do not spread rangeBounds result directly')
+
+
+// 聚合筛选：范围/创建人/状态、默认自动转全部与主动组合守卫。
+for (const label of ['aggOthers', 'aggAll', 'aggCreator', 'anyStatus']) {
+  assert.match(source, new RegExp(`${label}:`), `aggregate controls include ${label} translation`)
+}
+assert.match(source, /const \[aggFilters, setAggFilters\] = useState\(\{ mine: 'assignee', statuses: \[\], creators: \[\] \}\)/, 'aggregate starts from assignee with empty multi-select filters')
+assert.match(source, /aggExplicitRef\.current = true/, 'clicking a scope chip marks explicit selection')
+assert.match(source, /mine: !aggExplicitRef\.current && prev\.mine === 'assignee' && statuses\.length > 0 \? 'all' : prev\.mine/, 'first status change switches default assignee to all')
+assert.match(source, /mine: !aggExplicitRef\.current && creators\.length > 0 \? 'all' : prev\.mine/, 'first creator selection switches to all without stacking assignee')
+assert.match(source, /'aria-pressed': aggFilters\.mine === value \? 'true' : 'false'/, 'scope chips expose aria-pressed')
+assert.match(source, /options: aggregate\.statuses\.map\(\(name\) => \(\{ id: name, name \}\)\)/, 'aggregate status MultiSelect uses top-level statuses')
+assert.match(source, /options: aggregate\.creators\.map\(\(creator\) => \(\{ id: creator\.id, name: creator\.name \}\)\)/, 'aggregate creator MultiSelect preserves composite creator ids')
+
+// 聚合并发控制与分组 warning 展示。
+assert.match(source, /if \(requestId !== aggRequestRef\.current \|\| controller\.signal\.aborted\) return/, 'stale aggregate response is ignored')
+assert.match(source, /aggAbortRef\.current\?\.abort\(\)/, 'new aggregate request aborts the previous one')
+assert.match(source, /group\.warnings\?\.length\s*\?\s*h\('div', \{ className: 'dso-error' \}, group\.warnings\.join\(' · '\)\)/, 'aggregate group warnings render')
+assert.match(source, /group\.warnings\?\.length[\s\S]{0,240}group\.error[\s\S]{0,260}group\.items\.length === 0/, 'group warnings render before error/item branches and do not block items')
+
+// 单项目缓存：warning 参与缓存和比较，同内容新 warning 不会被吞。
+assert.match(source, /const warnings = Array\.isArray\(result\.warnings\) \? result\.warnings : \[\]/, 'list warnings are normalized from response')
+assert.match(source, /writeListCache\(connectionId, signature, \{ at: Date\.now\(\), items, owners, modules, warnings,/, 'list cache stores warnings')
+assert.match(source, /JSON\.stringify\(cached\.warnings \?\? \[\]\) !== JSON\.stringify\(warnings\)/, 'cache comparison includes warnings')
+assert.match(source, /warnings: Array\.isArray\(cached\.warnings\) \? cached\.warnings : \[\]/, 'cache hit restores cached warnings')
+assert.match(source, /if \(requestId !== listRequestRef\.current \|\| controller\.signal\.aborted\) return/, 'stale list response is ignored')
+
+console.log('ALL CLIENT CHECKS PASSED')

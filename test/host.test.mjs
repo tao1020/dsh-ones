@@ -261,6 +261,7 @@ globalThis.fetch = async (url, init) => {
           const query = String(args.query ?? '')
           if (query.includes("uid('basic-type')") || (query.startsWith('SELECT uuid') && query.includes("uid('PROJ2')"))) {
             if (query.includes('2Ws1AFC3')) {
+              if (query.includes("uid('PROJ2')")) return okTool({ code: 404, errcode: 'NotFound.WorkItem.Field.InvalidFieldUUID', reason: 'InvalidFieldUUID' })
               return okTool({ result: 'FAILURE', message: 'NotFound.WorkItem.Field.InvalidFieldUUID', status_code: 404, data: { reason: 'InvalidFieldUUID' } })
             }
             return okTool({ data: [1, 2, 3, 4].map((n) => ({ item: { uuid: 'basic-' + n, display_id: 'SEC-' + n, title: '基础任务 ' + n, field005: { status: '未开始' } } })) })
@@ -271,7 +272,7 @@ globalThis.fetch = async (url, init) => {
           }
           // 筛选选项查询（无类型过滤）：ONES MCP 要求 SELECT 带 field001（标题）才返回数据
           if (/SELECT field001 as title/.test(query) && !/uid\(field007\)/.test(query)) {
-            return okTool({ data: [{ type: 'item', item: { uuid: 'mcp-issue-1', display_id: 'SEC-1', title: 'MCP 需求 A', field004: { assignee: '黄少涛', ownerUuid: 'u9' }, field054: [{ moduleUuid: 'm1', moduleName: '安全' }] } }] })
+            return okTool({ data: [{ type: 'item', item: { uuid: 'mcp-issue-1', display_id: 'SEC-1', title: 'MCP 需求 A', field003: { creatorUuid: 'c1', creatorName: '示例创建人' }, field005: { status: 'TODO' }, field004: { assignee: '黄少涛', ownerUuid: 'u9' }, field054: [{ moduleUuid: 'm1', moduleName: '安全' }] } }] })
           }
           return okTool({ data: [] })
         }
@@ -360,7 +361,7 @@ globalThis.fetch = async (url, init) => {
     const type = (query.match(/field007\) = uid\('([^']+)'\)/) ?? [])[1]
     if (!type) {
       return respond([
-        { type: 'item', item: { display_id: 'PROJ-686', field004: { ownerUuid: 'u1', assignee: '张三' }, field054: [{ moduleUuid: 'module-1', moduleName: '模块一' }] } },
+        { type: 'item', item: { display_id: 'PROJ-686', field003: { creatorUuid: 'c1', creatorName: '示例创建人' }, field004: { ownerUuid: 'u1', assignee: '张三' }, field054: [{ moduleUuid: 'module-1', moduleName: '模块一' }] } },
         { type: 'item', item: { display_id: 'PROJ-738', field004: { ownerUuid: 'u2', assignee: '李四' }, field054: [{ moduleUuid: 'module-2', moduleName: '模块二' }] } },
         { type: 'item', item: { display_id: 'PROJ-882', field004: { ownerUuid: 'u1', assignee: '张三' }, field054: [{ moduleUuid: 'module-1', moduleName: '模块一' }] } },
       ])
@@ -974,6 +975,7 @@ assert.deepEqual(mcpList.body.modules, [{ id: 'm1', name: '安全', count: 1 }],
 const basicList = await request('list', { connectionId: mcpProjectInfo.ref, types: ['basic-type'] })
 assert.equal(basicList.body.items.length, 4, 'missing assessment fields must not hide open issues')
 assert.deepEqual(basicList.body.warnings, [])
+assert.deepEqual(basicList.body.modules, mcpList.body.modules, 'repeat queries retain cached filter options')
 const deniedList = await request('list', { connectionId: mcpProjectInfo.ref, types: ['denied-type'] })
 assert.match(deniedList.body.warnings.join(' '), /PermissionDenied/)
 assert.ok(!deniedList.body.query.includes(';'), 'permission failures must not trigger a fallback')
@@ -1019,6 +1021,25 @@ assert.equal(aggAll.status, 200)
 assert.equal(aggAll.body.groups.length, 3, 'aggregate includes every project across sites')
 const mcpGroup = aggAll.body.groups.find((g) => g.id === mcpProjectInfo.ref)
 assert.ok(mcpGroup && mcpGroup.items.length === 1, 'MCP project group has its own items')
+const sameName = aggAll.body.creators.filter(c => c.name.startsWith('示例创建人 · '))
+assert.equal(new Set(sameName.map(c => c.name)).size, 2, 'same names on different sites have distinct labels')
+const creator = sameName.find(c => c.id.startsWith(mcpSiteInfo.id + ':'))
+assert.ok(creator && aggAll.body.statuses.includes('TODO'))
+const aggregateQueries = async (body) => {
+  const offset = calls.length
+  const response = await request('aggregate', body)
+  assert.equal(response.status, 200)
+  const queries = calls.slice(offset).map(c => c.body?.params?.arguments?.query ?? c.body?.query).filter(Boolean)
+  assert.ok(queries.length)
+  return { groups: response.body.groups, sql: queries.join('\n') }
+}
+const dev = await aggregateQueries({ mine: 'all', statuses: ['In Dev'] })
+assert.doesNotMatch(dev.sql, /currentUser/)
+assert.ok(!dev.groups.some(g => g.items.some(i => i.statusName !== 'In Dev')))
+assert.match((await aggregateQueries({ mine: 'others' })).sql, /uid\(field003\) != currentUser\(\)/)
+const chosen = await aggregateQueries({ mine: 'all', creators: [creator.id], statuses: ['TODO', 'In Dev'] })
+assert.match(chosen.sql, /uid\(field003\) IN \(uid\('c1'\)\)/)
+assert.deepEqual(chosen.groups.flatMap(g => g.items.map(i => i.key)), ['SEC-1'], 'other sites must not return unfiltered rows')
 assert.ok(aggAll.body.groups.filter((g) => g.id !== mcpProjectInfo.ref).every((g) => typeof g.error === 'string' || g.error === null))
 
 // 默认站点不能删除；最后一个工程/站点保护
