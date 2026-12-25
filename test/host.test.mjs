@@ -251,6 +251,7 @@ globalThis.fetch = async (url, init) => {
           return okTool({ result: 'SUCCESS', data: { id: args.issueID } })
         }
         if (tool === 'get_issue_types') {
+          if (args.projectID === 'PROJ2') return okTool({ issueTypes: [] })
           return okTool({ issueTypes: [{ id: 'mcp-type-1', name: '需求' }, { id: 'mcp-type-2', name: '缺陷' }] })
         }
         if (tool === 'get_issue_status') {
@@ -258,6 +259,13 @@ globalThis.fetch = async (url, init) => {
         }
         if (tool === 'query_issues_by_onesql') {
           const query = String(args.query ?? '')
+          if (query.includes("uid('basic-type')") || (query.startsWith('SELECT uuid') && query.includes("uid('PROJ2')"))) {
+            if (query.includes('2Ws1AFC3')) {
+              return okTool({ result: 'FAILURE', message: 'NotFound.WorkItem.Field.InvalidFieldUUID', status_code: 404, data: { reason: 'InvalidFieldUUID' } })
+            }
+            return okTool({ data: [1, 2, 3, 4].map((n) => ({ item: { uuid: 'basic-' + n, display_id: 'SEC-' + n, title: '基础任务 ' + n, field005: { status: '未开始' } } })) })
+          }
+          if (query.includes("uid('denied-type')")) return okTool({ result: 'FAILURE', message: 'PermissionDenied' })
           if (/uid\('mcp-type-1'\)/.test(query)) {
             return okTool({ data: [{ type: 'item', item: { uuid: 'mcp-issue-1', display_id: 'SEC-1', title: 'MCP 需求 A', field005: { status: 'TODO' }, field004: { assignee: '黄少涛', ownerUuid: 'u9' }, field007: { typeName: '需求' }, field012: { priority: '普通' }, field054: [{ moduleUuid: 'm1', moduleName: '安全' }], field037: [], created: 1797000000000 } }] })
           }
@@ -962,6 +970,14 @@ assert.equal(refreshedGrant.kind, 'grant', 'token refresh keeps the grant kind')
 assert.ok(refreshedGrant.payload.expiresAt > Date.now(), 'token refresh updates the grant payload')
 assert.deepEqual(mcpList.body.modules, [{ id: 'm1', name: '安全', count: 1 }], 'MCP list returns module facet with its Chinese name')
 
+// MCP can return a business failure inside a successful tools/call response.
+const basicList = await request('list', { connectionId: mcpProjectInfo.ref, types: ['basic-type'] })
+assert.equal(basicList.body.items.length, 4, 'missing assessment fields must not hide open issues')
+assert.deepEqual(basicList.body.warnings, [])
+const deniedList = await request('list', { connectionId: mcpProjectInfo.ref, types: ['denied-type'] })
+assert.match(deniedList.body.warnings.join(' '), /PermissionDenied/)
+assert.ok(!deniedList.body.query.includes(';'), 'permission failures must not trigger a fallback')
+
 const mcpDetailRes = await request('detail', { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1' })
 assert.equal(mcpDetailRes.status, 200)
 assert.equal(mcpDetailRes.body.issue.title, 'MCP 需求 A')
@@ -1041,6 +1057,10 @@ assert.equal(tracked.status, 200)
 const trackedSite = tracked.body.sites.find((s) => s.id === mcpSiteInfo.id)
 assert.equal(trackedSite.projects.length, 2, 'two tracked projects saved')
 assert.deepEqual(trackedSite.projects.map((p) => p.projectId), ['AQJC', 'PROJ2'])
+const noTypes = await request('list', { connectionId: trackedSite.projects[1].ref, mine: 'assignee' })
+assert.equal(noTypes.body.items.length, 4, 'empty type metadata must not skip a project query')
+assert.match(noTypes.body.query, /uid\(field006\) = uid\('PROJ2'\) AND uid\(field004\) = currentUser\(\)/)
+assert.doesNotMatch(noTypes.body.query, /uid\(field007\)/)
 assert.ok(tracked.body.connections.some((c) => c.siteId === mcpSiteInfo.id && c.projectId === 'AQJC'), 'tracked project appears as a tab')
 
 // 缩回只跟踪一个工程：移除的工程不再出现在标签里
