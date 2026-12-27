@@ -185,6 +185,10 @@ function requestImage(query) {
 
 // ── fake ONES ───────────────────────────────────────────────────────────────
 const calls = []
+let restIdentity = { uuid: 'issue-1', project: { uuid: 'project-test' } }
+let mcpIdentity = { id: 'mcp-issue-1', projectID: 'AQJC' }
+let mcpDenied = ''
+let returnedDate = 1798027200000
 globalThis.fetch = async (url, init) => {
   let bodyValue = init.body
   if (typeof bodyValue === 'string') { try { bodyValue = JSON.parse(bodyValue) } catch { /* form body */ } }
@@ -220,6 +224,7 @@ globalThis.fetch = async (url, init) => {
       const args = message.params?.arguments ?? {}
       if (message.method === 'tools/call') {
         const okTool = (structured) => json({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured } })
+        if (tool === mcpDenied) return okTool({ result: 'FAILURE', message: 'PermissionDenied', errorData: { fields: [{ fieldID: 'field036' }] } })
         if (tool === 'get_issue_fields') {
           return okTool({
             result: 'SUCCESS',
@@ -283,7 +288,7 @@ globalThis.fetch = async (url, init) => {
           ] } })
         }
         if (tool === 'get_issue_details') {
-          return okTool({ result: 'SUCCESS', data: { id: 'mcp-issue-1', humanReadableKey: 'SEC-1', title: 'MCP 需求 A', description: '<p>详情</p>', issueType: { id: 'mcp-type-1', name: '需求' }, status: { id: 'mcp-status-todo', name: 'TODO' }, assignee: { id: 'u9', name: '黄少涛' }, projectModules: [{ id: 'm1', name: '安全' }], publishVersion: [], fieldValues: [{ fieldID: '2Ws1AFC3', type: 1, value: 'DotmmjsG' }, { fieldID: 'Gi7UTy9M', type: 16, value: ['UU29waaZ'] }], createTime: 1797000000000000, url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/task/mcp-issue-1' } })
+          return okTool({ result: 'SUCCESS', data: { ...mcpIdentity, humanReadableKey: 'SEC-1', title: 'MCP 需求 A', description: '<p>详情</p>', issueType: { id: 'mcp-type-1', name: '需求' }, status: { id: 'mcp-status-todo', name: 'TODO' }, assignee: { id: 'u9', name: '黄少涛' }, projectModules: [{ id: 'm1', name: '安全' }], publishVersion: [], fieldValues: [{ fieldID: '2Ws1AFC3', type: 1, value: 'DotmmjsG' }, { fieldID: 'Gi7UTy9M', type: 16, value: ['UU29waaZ'] }], createTime: 1797000000000000, url: 'https://ones.pingcap.net/project/#/team/N82rF5gn/task/mcp-issue-1' } })
         }
         if (tool === 'get_list_of_issue_comments') {
           return okTool({ result: 'SUCCESS', data: [{ uuid: 'c1', owner: { name: '黄少涛' }, text: 'MCP 评论', createTime: 1797000100000000 }] })
@@ -403,7 +408,10 @@ globalThis.fetch = async (url, init) => {
     return ok({ id: 'issue-1' })
   }
   if (p === '/openapi/v2/project/issues/issue-1' && init.method === 'GET' && !u.searchParams.get('action')) {
-    return ok({ item: { uuid: 'issue-1', display_id: 'PROJ-686', field001: { value: '示例需求 A' }, status: { uuid: 'status-todo', name: 'TODO' }, field004: { uuid: 'u1', name: '张三' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img data-embed-type="image" data-uuid="image:ones-file:att-1" src="https://ones.example.com/project/api/project/team/team-test/res/attachment/att-1?redirect=true"><p>第一行 <a href="https://github.com/example/example-repo/pull/1">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>', fieldValues: [{ fieldID: '2Ws1AFC3', type: 1, value: 'MTZF287r' }, { fieldID: 'HCdVb4NJ', type: 5, value: 1798027200000 }, { fieldID: 'Gi7UTy9M', type: 16, value: ['A53PHqS6', 'LaMM21Kg'] }] } })
+    return ok({ item: { ...restIdentity, display_id: 'PROJ-686', field001: { value: '示例需求 A' }, status: { uuid: 'status-todo', name: 'TODO' }, field004: { uuid: 'u1', name: '张三' }, description: '<!--version:3--><!doctype html><html><head><meta charset="utf-8"></head><body><img data-embed-type="image" data-uuid="image:ones-file:att-1" src="https://ones.example.com/project/api/project/team/team-test/res/attachment/att-1?redirect=true"><p>第一行 <a href="https://github.com/example/example-repo/pull/1">PR 链接</a></p><p>第二行 <a href="javascript:alert(1)">坏链接</a></p><p>**加粗了**、*斜体*、`code`、[文档](https://example.com/doc)</p><p>裸链接 https://github.com/tao1020/dsh-ones/releases/tag/v0.3.0 收尾</p><script>alert(1)</script></body></html>', fieldValues: [{ fieldID: '2Ws1AFC3', type: 1, value: 'MTZF287r' }, { fieldID: 'HCdVb4NJ', type: 5, value: returnedDate }, { fieldID: 'Gi7UTy9M', type: 16, value: ['A53PHqS6', 'LaMM21Kg'] }] } })
+  }
+  if (p === '/openapi/v2/project/issues/issue-2' && init.method === 'GET' && !u.searchParams.get('action')) {
+    return ok({ item: { id: 'issue-2', field006: { id: 'project-test' } } })
   }
   if (p === '/openapi/v2/project/issues/issue-1/attachments') {
     return ok({
@@ -430,7 +438,7 @@ globalThis.fetch = async (url, init) => {
     return ok({ list: [{ id: 'c1', owner: { id: 'u1', name: '王五' }, text: '已确认', createTime: 1765000500000000 }, { id: 'c2', owner: { id: 'u2', name: '李四' }, text: '该评论已删除', createTime: 1765000500000000 }] })
   }
   if (p === '/openapi/v2/project/issues/issue-1' && u.searchParams.get('action') === 'executableWorkflow') {
-    return ok({ items: [{ item: { id: 'workflow-1', start_state: { name: 'TODO' }, end_state: { name: 'In Dev' } } }, { item: { id: 'workflow-2', start_state: { name: 'TODO' }, end_state: { name: 'CANCELED' } } }] })
+    return ok({ items: [{ item: { id: 'workflow-1', start_state: { name: 'TODO' }, end_state: { id: 'status-in-dev', name: 'In Dev' } } }, { item: { id: 'workflow-2', start_state: { name: 'TODO' }, end_state: { name: 'CANCELED' } } }] })
   }
   if (p === '/openapi/v2/project/issues/issue-2' && u.searchParams.get('action') === 'executeWorkflow') {
     return new Response(JSON.stringify({ code: 400, message: 'MissingRequiredFields', errorData: { fields: [{ fieldID: 'field036' }] } }), { status: 400 })
@@ -654,7 +662,7 @@ assert.match(allQueries(), /uid\(field005\) IN \(uid\('status-todo'\), uid\('sta
 const detail = await request('detail', { id: 'issue-1' })
 assert.equal(detail.body.issue.title, '示例需求 A')
 assert.match(detail.body.issue.descriptionHtml, /<p>第一行 <a href="https:\/\/github\.com\/example\/example-repo\/pull\/1" target="_blank"/)
-assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?conn=default%3Ap-default&amp;issue=issue-1&amp;id=att-1"[^>]*>/, 'ONES attachment images route through the proxy')
+assert.match(detail.body.issue.descriptionHtml, /<img class="dso-img" src="api\/dsh-ones\/image\?conn=default%3Ap-default&amp;issue=issue-1&amp;id=att-1&amp;scope=[\w-]+"[^>]*>/, 'ONES attachment images use the current connection scope')
 assert.ok(!/javascript:/i.test(detail.body.issue.descriptionHtml), 'javascript: hrefs are dropped')
 assert.ok(!/script/i.test(detail.body.issue.descriptionHtml), 'script tags and their content are dropped')
 assert.ok(detail.body.issue.hasImage, 'hasImage flag set')
@@ -681,9 +689,57 @@ assert.equal(detail.body.issue.sizeName, 'M - 5 人天')
 assert.equal(detail.body.issue.plannedDelivery, '2026-12-23')
 assert.deepEqual(detail.body.issue.cloudPlanIds, ['A53PHqS6', 'LaMM21Kg'])
 assert.deepEqual(detail.body.issue.cloudPlanNames, ['Premium', 'Essential'])
+assert.equal(detail.body.issue.identityVerified, true)
+assert.equal(detail.body.issue.statusId, 'status-todo')
+assert.equal(detail.body.workflows[0].endId, 'status-in-dev')
+const initialScope = (await request('status', {})).body.connections[0].cacheScope
+assert.ok(initialScope && initialScope === detail.body.issue.cacheScope)
+for (const value of [null, '', undefined, 'bad-date', '2026-02-30', '2026-10-22bad', 1798027200000]) {
+  returnedDate = value
+  const fresh = await request('detail', { id: 'issue-1' })
+  assert.equal(fresh.body.issue.assessKnown.plannedDelivery, [null, '', 1798027200000].includes(value))
+}
+const validRest = restIdentity
+restIdentity = { id: 'issue-1', projectId: 'project-test' }
+assert.equal((await request('detail', { id: 'issue-1' })).body.issue.identityVerified, true)
+const mutations = { fields: { fields: { plannedDelivery: '' } }, comment: { text: 'draft' }, transition: { workflowId: 'workflow-1' } }
+for (const bad of [{ uuid: 'issue-1' }, { projectId: 'project-test' }, { ...validRest, id: 'wrong' },
+  { ...validRest, projectID: 'other' }, { ...validRest, teamId: 'other' }, { id: 'wrong', projectId: 'project-test' }]) {
+  restIdentity = bad
+  const suspect = await request('detail', { id: 'issue-1' })
+  assert.ok(suspect.status === 409 || suspect.body.issue.identityVerified === false)
+  calls.length = 0
+  for (const [route, args] of Object.entries(mutations)) {
+    assert.equal((await request(route, { id: 'issue-1', ...args })).status, 409, route)
+  }
+  assert.equal(calls.some(call => call.method !== 'GET'), false, 'unverified issue cannot be written')
+}
+restIdentity = validRest
 
 // 评估字段保存：REST 走 PUT + fieldValues，日期换算成 +08:00 当天 00:00 的 epoch 秒
 calls.length = 0
+const beforeInvalidWrites = calls.length
+for (const connectionId of ['', null, 'broken', 'default:p-default:extra']) {
+  for (const route of ['fields', 'comment', 'transition']) {
+    const invalid = await request(route, { connectionId, id: 'issue-1', text: 'example', workflowId: 'wf-test', fields: { plannedDelivery: '' } })
+    assert.equal(invalid.status, 400)
+    assert.match(invalid.body.error, /工程引用/)
+  }
+}
+for (const fields of [{ plannedDelivery: null }, { plannedDelivery: 0 }, { plannedDelivery: ' ' }, { cloudPlan: ['A53PHqS6', null] }]) {
+  assert.equal((await request('fields', { id: 'issue-1', fields })).status, 400)
+}
+assert.equal(calls.length, beforeInvalidWrites, 'bad targets and malformed fields never reach write APIs')
+const mockFetch = globalThis.fetch
+globalThis.fetch = (url, init) => String(url).includes('/comments') ? Promise.reject(new Error('offline')) : mockFetch(url, init)
+try {
+  const partial = await request('detail', { id: 'issue-1' })
+  assert.deepEqual(partial.body.unavailable, ['comments'])
+  assert.ok(partial.body.workflows.length)
+} finally {
+  globalThis.fetch = mockFetch
+}
+
 const savedFields = await request('fields', {
   id: 'issue-1',
   fields: {
@@ -780,6 +836,15 @@ assert.equal(longComment.status, 400, 'overlong comment rejected')
 const badReply = await request('comment', { id: 'issue-1', text: 'ok', repliedMessageID: 'bad id!' })
 assert.equal(badReply.status, 400, 'invalid repliedMessageID rejected')
 
+const replaced = await request('key', { key: 'abcDifferent6789' })
+assert.notEqual(replaced.body.connections[0].cacheScope, initialScope, 'key rotation with similar mask changes scope')
+assert.doesNotMatch(JSON.stringify(replaced.body), /abcDifferent6789/)
+calls.length = 0
+for (const [route, args] of Object.entries({ ...mutations, detail: {}, list: {}, meta: {} })) {
+  assert.equal((await request(route, { id: 'issue-1', ...args, cacheScope: initialScope })).status, 409, route)
+}
+assert.equal((await requestImage('issue=issue-1&id=att-1&scope=' + initialScope)).status, 409)
+assert.equal(calls.length, 0, 'stale panels cannot use replacement credentials')
 const cleared = await request('key', { key: '' })
 console.log('CLEAR RESPONSE', JSON.stringify(cleared))
 assert.equal(cleared.body.configured, false)
@@ -989,6 +1054,32 @@ assert.deepEqual(mcpDetailRes.body.workflows.map((w) => w.endName), ['Done'], 'w
 assert.equal(mcpDetailRes.body.issue.assessPresent, true)
 assert.equal(mcpDetailRes.body.issue.sizeName, '未评估')
 assert.deepEqual(mcpDetailRes.body.issue.cloudPlanNames, ['Starter'])
+assert.equal(mcpDetailRes.body.issue.identityVerified, true)
+assert.equal(mcpDetailRes.body.issue.statusId, 'mcp-status-todo')
+assert.equal(mcpDetailRes.body.workflows[0].endId, 'mcp-status-done')
+assert.equal(mcpDetailRes.body.issue.assessKnown.plannedDelivery, false)
+const mcpTarget = { connectionId: mcpProjectInfo.ref, id: 'mcp-issue-1' }
+const writeTools = { fields: 'update_issue', comment: 'post_issue_comment', transition: 'execute_issue_workflow' }
+const validMcp = mcpIdentity
+for (const bad of [{ id: 'mcp-issue-1' }, { ...validMcp, uuid: 'other' }, { ...validMcp, project: { id: 'PROJ2' } }]) {
+  mcpIdentity = bad
+  calls.length = 0
+  for (const [route, args] of Object.entries(mutations)) {
+    assert.equal((await request(route, { ...mcpTarget, ...args })).status, 409)
+  }
+  assert.ok(!calls.some(call => Object.values(writeTools).includes(call.body?.params?.name)))
+}
+mcpIdentity = validMcp
+for (const [route, tool] of Object.entries(writeTools)) {
+  mcpDenied = tool
+  const response = await request(route, { ...mcpTarget, ...mutations[route] })
+  assert.notEqual(response.body.ok, true)
+  assert.match(response.body.error, /PermissionDenied/)
+  if (route === 'transition') assert.deepEqual(response.body.requiredFields, [{ fieldID: 'field036' }])
+}
+mcpDenied = 'get_list_of_issue_comments'
+assert.deepEqual((await request('detail', mcpTarget)).body.unavailable, ['comments'])
+mcpDenied = ''
 
 calls.length = 0
 const mcpFields = await request('fields', {
@@ -1033,6 +1124,11 @@ const aggregateQueries = async (body) => {
   assert.ok(queries.length)
   return { groups: response.body.groups, sql: queries.join('\n') }
 }
+const aggFiltered = await aggregateQueries({ mine: 'all', keyword: 'needle', createdFrom: 100, createdTo: 200, includeClosed: true })
+assert.match(aggFiltered.sql, /field001 ~ 'needle'/)
+assert.match(aggFiltered.sql, /field010 >= 100/)
+assert.match(aggFiltered.sql, /field010 <= 200/)
+assert.ok(aggFiltered.groups.some((group) => group.items.some((item) => /done|cancel/i.test(item.statusName))))
 const dev = await aggregateQueries({ mine: 'all', statuses: ['In Dev'] })
 assert.doesNotMatch(dev.sql, /currentUser/)
 assert.ok(!dev.groups.some(g => g.items.some(i => i.statusName !== 'In Dev')))

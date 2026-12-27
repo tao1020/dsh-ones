@@ -51,6 +51,7 @@ const mod = captured.factory((name) => {
 const injections = []
 const registrations = []
 const triggerSources = []
+let releaseSource
 const ctx = {
   get: () => undefined,
   effect(fn) {
@@ -60,10 +61,11 @@ const ctx = {
   inject(deps, callback) {
     if (deps.includes('inputTriggers')) {
       callback({
+        effect(fn) { releaseSource = fn() },
         inputTriggers: {
           registerSource(source) {
             triggerSources.push(source)
-            return () => {}
+            return () => triggerSources.splice(triggerSources.indexOf(source), 1)
           },
         },
         get: () => undefined,
@@ -185,6 +187,9 @@ try {
   else globalThis.document = originalDocument
 }
 
+releaseSource()
+assert.equal(triggerSources.length, 0, 'optional input service owns source teardown')
+
 // English locale path
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true, writable: true })
 let enCaptured = null
@@ -289,7 +294,7 @@ assert.match(source, /t\('colSize'\)/, 'list header includes Size')
 assert.match(source, /t\('colPlannedDelivery'\)/, 'list header includes planned delivery date')
 assert.match(source, /t\('colCloudPlan'\)/, 'list header includes CloudPlan')
 assert.match(source, /t\('assessTitle'\)/, 'detail has an assessment fields block')
-assert.match(source, /await call\('fields', \{ id, connectionId, fields \}\)/, 'detail saves assessment fields via the fields route')
+assert.match(source, /await call\('fields', \{ id, connectionId, cacheScope, fields \}\)/, 'detail saves assessment fields against the same account and project')
 assert.match(source, /fields\.plannedDelivery = assessDraft\.plannedDelivery/, 'date edits are sent')
 assert.match(source, /fields\.cloudPlan = assessDraft\.cloudPlan/, 'CloudPlan edits are sent')
 assert.match(source, /setAssessDraft\(\(prev\) => \(\{ \.\.\.prev, plannedDelivery: '' \}\)\)/, 'planned delivery date can be cleared')
@@ -354,8 +359,8 @@ assert.match(source, /call\('remove-site', \{ siteId: site\.id \}\)/, 'site remo
 assert.match(source, /call\('active', \{ connectionId \}\)/, 'tab switch posts the project ref')
 assert.match(
   source,
-  /call\(\s*'aggregate',\s*\{\s*mine: current\.mine,\s*statuses: current\.statuses,\s*creators: current\.creators,?\s*\},\s*\{ signal: controller\.signal \}/,
-  'aggregate mode sends mine/statuses/creators with an abort signal',
+  /call\(\s*'aggregate',\s*\{\s*cacheScopes,\s*mine: current\.mine,\s*statuses: current\.statuses,\s*creators: current\.creators,\s*keyword: current\.keyword, includeClosed: current\.includeClosed, \.\.\.toRequestRange\(current\.range\) \},\s*\{ signal: controller\.signal \}/,
+  'aggregate mode sends connection scopes and all filters with an abort signal',
 )
 assert.match(source, /call\('mcp\/start', \{ siteId: site\.id \}\)/, 'MCP authorization posts the site id')
 assert.match(source, /call\('key', \{ siteId: site\.id, key:/, 'API key save posts the site id')
@@ -364,7 +369,7 @@ assert.match(source, /trackedIds/, 'tracked project ids drive the multi-select p
 assert.ok(!/call\('project',/.test(source), 'manual per-project form is retired')
 assert.match(source, /connectionId,/, 'list request carries the project ref')
 assert.match(source, /listCacheKey\(connectionId, signature\)/, 'list cache keyed by project ref')
-assert.match(source, /detailKey\(connectionId, id\)/, 'detail cache keyed by project ref')
+assert.match(source, /detailKey\(connectionId, id, cacheScope\)/, 'detail cache keyed by project ref and account scope')
 assert.match(source, /dso-agg-group/, 'aggregate groups render')
 assert.match(source, /t\('aggFailed'\)/, 'per-group errors are shown in aggregate mode')
 
@@ -378,7 +383,7 @@ assert.ok(!/\{\.\.\.\(rangeBounds\(/.test(source), 'do not spread rangeBounds re
 for (const label of ['aggOthers', 'aggAll', 'aggCreator', 'anyStatus']) {
   assert.match(source, new RegExp(`${label}:`), `aggregate controls include ${label} translation`)
 }
-assert.match(source, /const \[aggFilters, setAggFilters\] = useState\(\{ mine: 'assignee', statuses: \[\], creators: \[\] \}\)/, 'aggregate starts from assignee with empty multi-select filters')
+assert.match(source, /const DEFAULT_AGG = { mine: 'assignee', statuses: \[\], creators: \[\]/, 'aggregate starts from assignee with empty multi-select filters')
 assert.match(source, /aggExplicitRef\.current = true/, 'clicking a scope chip marks explicit selection')
 assert.match(source, /mine: !aggExplicitRef\.current && prev\.mine === 'assignee' && statuses\.length > 0 \? 'all' : prev\.mine/, 'first status change switches default assignee to all')
 assert.match(source, /mine: !aggExplicitRef\.current && creators\.length > 0 \? 'all' : prev\.mine/, 'first creator selection switches to all without stacking assignee')
