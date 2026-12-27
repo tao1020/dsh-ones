@@ -44,6 +44,8 @@
   },
   "homepage": "https://github.com/tao1020/dsh-ones#readme",
   "scripts": {
-    "test": "node test/host.test.mjs && node test/client.test.mjs && node test/workbench.test.mjs"
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
+    "test": "node test/host.test.mjs && node test/transport.test.mjs && node test/client.test.mjs && node test/workbench.test.mjs"
   }
 }
