@@ -1,0 +1,40 @@
+[package]
+name = "dsh-ones"
+version = "0.21.0"
+edition = "2021"
+rust-version = "1.87"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[workspace]
+members = ["ui"]
+resolver = "2"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures = "0.3"
+hmac = "0.12"
+napi = { version = "2.16", default-features = false, features = ["napi8", "tokio_rt", "serde-json"] }
+napi-derive = "2.16"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros"] }
+url = "2.5"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+napi-build = "2.2"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+[profile.release.package.dsh-ones-ui]
+opt-level = "s"

@@ -16,12 +16,29 @@ DeepSeek Harness（DSH）的 ONES 面板插件：在侧栏里回答「ONES 里�
 
 ## 安装
 
+从源码安装需要 Node.js 20 或更高版本、Rust 1.87 或更高版本、Cargo 和本机编译工具。请用与 DSH 宿主相同的操作系统和 CPU 架构构建。浏览器需要支持 WebAssembly。Linux 还需要 OpenSSL 开发包和 pkg-config。
+
+在仓库根目录执行。先为当前 Rust 工具链添加浏览器编译目标：
+
 ```bash
-# 本机目录即源码目录，link 安装
+rustup target add wasm32-unknown-unknown
+```
+
+构建宿主原生模块和面板。构建产物不进 Git，切换源码版本后要重新构建：
+
+```bash
+npm run build
+```
+
+构建成功后，用源码目录的绝对路径链接安装：
+
+```bash
 dsh plugin install /path/to/dsh-ones
 ```
 
-安装后：侧栏出现 **ONES**，设置 → 插件里出现 `dsh-ones`（面板）和 `ones-mcp`（MCP 服务）两行。
+安装后，侧栏出现 **ONES**，设置 → 插件里出现 `dsh-ones`（面板）和 `ones-mcp`（MCP 服务）两行。已链接的目录更新后，请重启 DSH 宿主，再刷新页面。只刷新页面不会替换已加载的原生模块。
+
+升级沿用原有站点配置和 DSH 凭据，不需要导出密钥。若要回退，请重新链接到单独保留的旧版目录（例如 `05d867a`），再重启宿主并刷新页面。不要把新版生成的面板与旧版宿主混用。
 
 ## 配置
 
@@ -37,12 +54,13 @@ dsh plugin install /path/to/dsh-ones
 
 ## 多站点与聚合视图
 
+- 要修改已有站点的地址或切换认证方式，请先清除该站点的 API Key 或退出 MCP 授权。插件不会拿旧凭据校验新地址。默认站点的 API Key 与 MCP 服务共享，清除前请确认影响。
 - 站点级代理：连接内网 ONES 时在站点里填 `proxy`，宿主端所有该站点的请求（OpenAPI、MCP 工具、附件）都走该代理；测试会校验「填了代理就不会绕过代理直连」。
 - 顶部工程标签页直接切换当前工程；之前保存的默认站点/工程自动作为第一个标签。
 - 点「聚合」按工程分组，可以看我负责的、我创建的、他人创建的或全部工作项。创建人和状态可以多选，某个工程查询失败不影响其他组。
 - 两种视图都支持搜索标题、筛选创建日期和勾选「含已关闭」。自定义日期可以只填一端。起止日期颠倒时，面板提示修改，不发请求。
 - 选项太多时，打开多选框，按名称或 ID 查找。单工程中，选具体负责人会取消个人范围，反过来也一样。「重置筛选」恢复当前视图的默认条件和排序。
-- 可以按创建时间或计划交付日期排序。排序只影响已加载的结果，聚合视图在各工程内分别排序，未填日期的排在最后。
+- 可以按创建时间或计划交付日期排序。每个工程先对查询返回的全部工作项排序，未填日期的排在最后。首批显示 48 行，滚动到末尾时继续加载，也可点击「显示更多工作项」。
 - 列表、详情、筛选选项和附件按工程与授权隔离。换账号、改连接或重启宿主后，旧缓存不再复用。另一个窗口改过授权时，请重新打开面板，核对当前工程。
 
 ## 数据通道
@@ -63,20 +81,27 @@ ONESQL 的写法、字段 UUID 和踩过的坑见 [docs/onesql.md](docs/onesql.m
 
 ## 开发
 
-纯 JS，无构建步骤。宿主半边 `lib/index.js` 是普通 ESM 模块；浏览器半边 `lib/client.js` 由客户端加载器包装：
+- `src/`：Rust 通过 Node-API 在宿主进程内运行，不启动常驻子进程。负责 ONES 请求、授权、配置、缓存、工作项校验和读写。`lib/index.js` 负责 DSH 路由、凭据服务和本机 OAuth 回调监听。
+- `ui/src/`：Rust 编译为 WebAssembly，负责筛选、排序、缓存、详情、设置和引用。`ui/bridge.js` 对接 DSH 插槽、React 和浏览器 API。样式和中英文文案分别在 `ui/style.css` 和 `ui/i18n.json`。
+- `scripts/build.mjs`：生成当前平台的 `lib/ones-<platform>-<arch>.node`，把 WebAssembly 和样式嵌入 `lib/client.js`。不要直接修改生成文件。`npm pack` 会先构建；打包产物只适用于对应平台。
 
-```js
-window.__ModuleLoader__.load({
-  id: "dsh-ones",
-  factory: (require) => {
-    const react = require("react");
-    const exports = { inject: ["slots"], apply };
-    return exports;
-  },
-});
+构建后，在仓库根目录运行以下检查。渲染和交互测试需要 React、react-dom 和 jsdom。可用 `DSH_TEST_MODULES` 指定已有的 `node_modules` 目录。如果输出 `SKIP`，说明没有完成前端验证。测试只使用模拟数据、临时目录和本机回环服务，不需要 ONES 账号。
+
+```bash
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked -p dsh-ones-ui --target wasm32-unknown-unknown -- -D warnings
+cargo test --locked --workspace
+npm test
 ```
 
-- 测试：`npm test`。宿主测试使用临时目录和模拟请求。渲染测试需要 React 和 react-dom，交互测试还需要 jsdom。可用 `DSH_TEST_MODULES` 指定本地依赖所在目录，缺少依赖时相应测试会显示 `SKIP`。
-- 样式只用主题 token（`--dsw-alias-*`），不写字面色值，跟随亮/暗主题
-- 文案内联中英字典，`navigator.language` 以 `zh` 开头用中文
-- 面板不注册 `settings` slot：那一槽位每个插件只有一个，留给更长表单的插件；本插件的设置在 ONES 面板右上角「设置」里
+### 离线性能对比
+
+以下脚本需要本地 Git 历史中有 `05d867a`（旧版 JS 实现）。每个版本在独立 Node.js 进程里处理 1,000 条模拟工作项，输出耗时和进程峰值常驻内存（RSS）。
+
+```bash
+node bench/host.mjs 05d867a .
+node bench/panel.mjs
+```
+
+宿主测试使用内存响应，比较预热后的列表处理和元数据缓存命中。面板测试用 jsdom，分别测量冷启动、收到响应后显示首批工作项、全量排序。旧版一次渲染全部行，新版按需渲染。结果不包含真实 ONES 网络延迟，也不代表整个 DSH 的内存占用。

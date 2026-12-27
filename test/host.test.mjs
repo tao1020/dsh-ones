@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply } from '../lib/index.js'
+import { register } from '../lib/index.js'
 
 const routes = new Map()
 const store = new Map()
 const promptSections = []
 const testHome = await mkdtemp(join(tmpdir(), 'dsh-ones-test-'))
-process.env.DSH_HOME = testHome
+process.env.DSH_HOME = `  ${testHome}  `
 const sitesPath = join(testHome, 'data', 'dsh-ones', 'sites.json')
 
 async function sitesFileExists() {
@@ -89,13 +89,13 @@ const ctx = {
   },
 }
 
-apply(ctx, {
+register(ctx, {
   baseUrl: 'https://ones.example.com',
   teamId: 'team-test',
   projectId: 'project-test',
   projectKey: 'PROJ',
   issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
-})
+}, (...args) => globalThis.fetch(...args))
 
 assert.equal(promptSections.length, 1, 'assessment guidance is contributed to the system prompt')
 assert.equal(promptSections[0].name, 'dsh-ones:assess-fields')
@@ -226,6 +226,8 @@ globalThis.fetch = async (url, init) => {
         const okTool = (structured) => json({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured } })
         if (tool === mcpDenied) return okTool({ result: 'FAILURE', message: 'PermissionDenied', errorData: { fields: [{ fieldID: 'field036' }] } })
         if (tool === 'get_issue_fields') {
+          if (args.cursor === undefined) return okTool({ data: { list: [{ uuid: 'unrelated' }], pageInfo: { hasNextPage: true, endCursor: '49' } } })
+          assert.equal(args.cursor, '50')
           return okTool({
             result: 'SUCCESS',
             data: {
@@ -257,7 +259,9 @@ globalThis.fetch = async (url, init) => {
         }
         if (tool === 'get_issue_types') {
           if (args.projectID === 'PROJ2') return okTool({ issueTypes: [] })
-          return okTool({ issueTypes: [{ id: 'mcp-type-1', name: '需求' }, { id: 'mcp-type-2', name: '缺陷' }] })
+          if (args.cursor === undefined) return okTool({ issueTypes: [{ id: 'mcp-type-1', name: '需求' }], pageInfo: { hasNextPage: true, endCursor: 'page2' } })
+          assert.equal(args.cursor, 'page2')
+          return okTool({ issueTypes: [{ id: 'mcp-type-2', name: '缺陷' }] })
         }
         if (tool === 'get_issue_status') {
           return okTool({ result: 'SUCCESS', data: [{ uuid: 'mcp-status-todo', name: 'TODO' }, { uuid: 'mcp-status-done', name: 'Done' }] })
@@ -481,7 +485,7 @@ assert.match(missingProject.body.error, /projectId/)
 assert.equal(calls.length, 0, 'invalid config never calls ONES')
 assert.equal(await sitesFileExists(), false, 'invalid config does not create a sites file')
 
-// 有 API Key 时先用新配置只读校验；ONES 拒绝则返回清晰错误且不保存
+// Do not send an existing credential to a replacement endpoint, even for validation.
 calls.length = 0
 const rejected = await request('config', {
   baseUrl: 'https://reject.ones.example.com/',
@@ -489,12 +493,14 @@ const rejected = await request('config', {
   projectId: 'project-new',
   projectKey: 'NEW',
 })
-assert.equal(rejected.status, 401)
-assert.match(rejected.body.error, /连接配置校验失败/)
-assert.equal(calls.length, 1)
-assert.ok(calls[0].url.startsWith('https://reject.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
-assert.equal(calls[0].auth, 'Bearer abc123456789')
+assert.equal(rejected.status, 409)
+assert.match(rejected.body.error, /清除.*API Key/)
+assert.equal((await request('config', { auth: 'mcp' })).status, 409)
+assert.equal((await request('status')).body.baseUrl, config.body.baseUrl)
+assert.equal(store.get('ones/api-key').key, 'abc123456789')
+assert.equal(calls.length, 0)
 assert.equal(await sitesFileExists(), false, 'failed validation does not create a sites file')
+await request('key', { key: '' })
 
 // 保存成功：去掉末尾斜杠、写入凭据库、下一次请求立即用新配置覆盖 profile 默认值
 calls.length = 0
@@ -510,7 +516,10 @@ assert.equal(savedConfig.body.baseUrl, 'https://new.ones.example.com')
 assert.equal(savedConfig.body.teamId, 'team-new')
 assert.equal(savedConfig.body.projectId, 'project-new')
 assert.equal(savedConfig.body.projectKey, 'NEW')
-assert.equal(calls.length, 1, 'existing key verifies the new config once')
+assert.equal(calls.length, 0)
+assert.equal(savedConfig.body.configured, false)
+assert.equal((await request('key', { key: 'abc123456789' })).status, 200)
+assert.equal(calls.length, 1, 'only the explicitly entered key is verified')
 assert.ok(calls[0].url.startsWith('https://new.ones.example.com/openapi/v2/project/projects?teamID=team-new'))
 const storedSites = JSON.parse(await readFile(sitesPath, 'utf8'))
 assert.deepEqual(storedSites, {
@@ -554,6 +563,7 @@ await request('meta')
 assert.ok(calls.some((call) => call.url.startsWith('https://new.ones.example.com/openapi/v2/project/issueTypes?teamID=team-new')), 'meta uses stored config')
 
 // 恢复原配置，后续断言继续使用 profile 默认值；保存后下一次 meta 必须重新拉取（缓存已清）
+await request('key', { key: '' })
 calls.length = 0
 await request('config', {
   baseUrl: 'https://ones.example.com',
@@ -561,6 +571,7 @@ await request('config', {
   projectId: 'project-test',
   projectKey: 'PROJ',
 })
+await request('key', { key: 'abc123456789' })
 calls.length = 0
 await request('meta')
 assert.ok(calls.some((call) => call.url.startsWith('https://ones.example.com/openapi/v2/project/issueTypes?teamID=team-test')), 'meta refetches after config change')
@@ -656,7 +667,7 @@ assert.match(allQueries(), /uid\(field004\) = currentUser\(\)/)
 assert.match(allQueries(), /field001 ~ 'it\\'s'/)
 
 const filtered = await request('list', { statuses: ['TODO', 'In Dev'] })
-console.log('FILTERED BODY', JSON.stringify(filtered.body).slice(0,500)); assert.equal(filtered.body.items.length, 1)
+assert.equal(filtered.body.items.length, 1)
 assert.match(allQueries(), /uid\(field005\) IN \(uid\('status-todo'\), uid\('status-in-dev'\)\)/)
 
 const detail = await request('detail', { id: 'issue-1' })
@@ -836,19 +847,21 @@ assert.equal(longComment.status, 400, 'overlong comment rejected')
 const badReply = await request('comment', { id: 'issue-1', text: 'ok', repliedMessageID: 'bad id!' })
 assert.equal(badReply.status, 400, 'invalid repliedMessageID rejected')
 
-// A remote @ lookup must not publish results from a previous project or identity.
-async function searchDuring(change, connectionId) {
+// A pending read must not publish results from a previous project or identity.
+async function searchDuring(change, connectionId, route = 'reference/search') {
   let changed = false
+  const target = { image: '/ones-private-files/', meta: '/project/issueTypes' }[route] ?? '/onesql/query'
   globalThis.fetch = async (url, init) => {
     const response = await mockFetch(url, init)
-    if (!changed && String(url).includes('/onesql/query')) {
+    if (!changed && String(url).includes(target)) {
       changed = true
       await change()
     }
     return response
   }
   try {
-    const result = await request('reference/search', { query: 'PROJ-686', connectionId })
+    const result = route === 'image' ? await requestImage('issue=issue-1&id=att-1')
+      : await request(route, { query: 'PROJ-686', id: 'issue-1', connectionId })
     assert.ok(changed)
     return result
   } finally {
@@ -869,8 +882,18 @@ for (const [route, args] of Object.entries({ ...mutations, detail: {}, list: {},
 }
 assert.equal((await requestImage('issue=issue-1&id=att-1&scope=' + initialScope)).status, 409)
 assert.equal(calls.length, 0, 'stale panels cannot use replacement credentials')
+for (const route of ['meta', 'image', 'list', 'detail', 'aggregate']) {
+  const stale = await searchDuring(() => request('key', { key: 'offline-rotated-' + route }), undefined, route)
+  if (route === 'aggregate') {
+    assert.equal(stale.status, 200)
+    assert.deepEqual(stale.body.groups[0].items, [])
+    assert.match(stale.body.groups[0].error, /连接已变更/)
+  } else {
+    assert.equal(stale.status, 409, route)
+    assert.deepEqual(Object.keys(stale.body), ['error'])
+  }
+}
 const cleared = await request('key', { key: '' })
-console.log('CLEAR RESPONSE', JSON.stringify(cleared))
 assert.equal(cleared.body.configured, false)
 
 // 没有 API Key 时保存连接配置不做远程校验；projectKey 可清空
@@ -1037,12 +1060,14 @@ async function httpGet(target) {
   })
 }
 const startAgain = await request('mcp/start', { siteId: mcpSiteInfo.id })
+await assert.rejects(httpGet(startedRedirect), { code: 'ECONNREFUSED' }, 'new authorization closes earlier listener')
 const authUrl = new URL(startAgain.body.authorizationUrl)
 const stateParam = authUrl.searchParams.get('state')
 assert.ok(stateParam, 'authorization url carries state')
 const loopbackRedirect = new URL(authUrl.searchParams.get('redirect_uri'))
 assert.equal(loopbackRedirect.hostname, '127.0.0.1')
 assert.match(loopbackRedirect.pathname, /^\/callback$/)
+assert.equal((await httpGet(`${loopbackRedirect}?state=invalid`)).status, 400)
 const callbackResult = await httpGet(`${loopbackRedirect.origin}${loopbackRedirect.pathname}?code=mcp-code-1&state=${encodeURIComponent(stateParam)}`)
 assert.equal(callbackResult.status, 200, 'callback exchanges the code for tokens')
 assert.match(callbackResult.body, /授权成功/)
@@ -1267,5 +1292,10 @@ for (const [key, record] of store) {
 for (const legacyKey of ['ones/sites', 'ones/config', 'ones/connections']) {
   assert.equal(store.has(legacyKey), false, `${legacyKey} is not stored in credentials`)
 }
+const pendingAuth = await request('mcp/start', { siteId: mcpSiteInfo.id })
+const pendingRedirect = new URL(pendingAuth.body.authorizationUrl).searchParams.get('redirect_uri')
+assert.equal((await request('mcp/logout', { siteId: mcpSiteInfo.id })).status, 200)
+await assert.rejects(httpGet(pendingRedirect), { code: 'ECONNREFUSED' })
+assert.equal(store.has(mcpKey), false)
 await rm(testHome, { recursive: true, force: true })
 console.log('ALL HOST CHECKS PASSED')
