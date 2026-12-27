@@ -836,7 +836,31 @@ assert.equal(longComment.status, 400, 'overlong comment rejected')
 const badReply = await request('comment', { id: 'issue-1', text: 'ok', repliedMessageID: 'bad id!' })
 assert.equal(badReply.status, 400, 'invalid repliedMessageID rejected')
 
-const replaced = await request('key', { key: 'abcDifferent6789' })
+// A remote @ lookup must not publish results from a previous project or identity.
+async function searchDuring(change, connectionId) {
+  let changed = false
+  globalThis.fetch = async (url, init) => {
+    const response = await mockFetch(url, init)
+    if (!changed && String(url).includes('/onesql/query')) {
+      changed = true
+      await change()
+    }
+    return response
+  }
+  try {
+    const result = await request('reference/search', { query: 'PROJ-686', connectionId })
+    assert.ok(changed)
+    return result
+  } finally {
+    globalThis.fetch = mockFetch
+  }
+}
+let replaced
+const rotated = await searchDuring(async () => {
+  replaced = await request('key', { key: 'abcDifferent6789' })
+})
+assert.equal(rotated.status, 409)
+assert.equal(rotated.body.items, undefined)
 assert.notEqual(replaced.body.connections[0].cacheScope, initialScope, 'key rotation with similar mask changes scope')
 assert.doesNotMatch(JSON.stringify(replaced.body), /abcDifferent6789/)
 calls.length = 0
@@ -898,6 +922,16 @@ assert.equal(listB.status, 200)
 assert.ok(calls.some((c) => c.url.includes('/onesql/query')), 'queries the project')
 const queryB = calls.filter((c) => c.url.includes('/onesql/query')).map((c) => c.body.query).join('\n')
 assert.match(queryB, /uid\('project-b'\)/, 'query filters by the new project id')
+
+const projectARef = 'default:p-default'
+const activate = connectionId => request('active', { connectionId })
+await activate(projectARef)
+const switched = await searchDuring(() => activate(projectB.ref))
+assert.equal(switched.status, 409)
+assert.equal(switched.body.items, undefined)
+const pinned = await searchDuring(() => activate(projectARef), projectB.ref)
+assert.equal(pinned.status, 200, 'explicit target is independent of the active project')
+assert.equal(pinned.body.project.ref, projectB.ref)
 
 // 切换当前工程
 const activated = await request('active', { connectionId: projectB.ref })
