@@ -8,6 +8,12 @@ import { register } from '../lib/index.js'
 const routes = new Map()
 const store = new Map()
 const promptSections = []
+const disposers = []
+function unload() {
+  for (const dispose of disposers.splice(0).reverse()) dispose()
+  assert.equal(routes.size, 0)
+  assert.equal(promptSections.length, 0)
+}
 const testHome = await mkdtemp(join(tmpdir(), 'dsh-ones-test-'))
 process.env.DSH_HOME = `  ${testHome}  `
 const sitesPath = join(testHome, 'data', 'dsh-ones', 'sites.json')
@@ -46,15 +52,16 @@ function assertCredentialKey(key) {
 
 const ctx = {
   effect(fn) {
-    fn()
+    disposers.push(fn())
   },
   get(name) {
     if (name === 'webServer') {
       return {
         register(route) {
           assert.equal(route.kind, 'exact')
+          assert.ok(!routes.has(route.path), `duplicate route ${route.path}`)
           routes.set(route.path, route)
-          return () => {}
+          return () => routes.delete(route.path)
         },
       }
     }
@@ -62,7 +69,7 @@ const ctx = {
       return {
         section(definition) {
           promptSections.push(definition)
-          return () => {}
+          return () => promptSections.splice(promptSections.indexOf(definition), 1)
         },
       }
     }
@@ -89,13 +96,14 @@ const ctx = {
   },
 }
 
-register(ctx, {
+const load = () => register(ctx, {
   baseUrl: 'https://ones.example.com',
   teamId: 'team-test',
   projectId: 'project-test',
   projectKey: 'PROJ',
   issueTypeIds: ['type-req', 'type-bug', 'type-subtask', 'type-release'],
 }, (...args) => globalThis.fetch(...args))
+load()
 
 assert.equal(promptSections.length, 1, 'assessment guidance is contributed to the system prompt')
 assert.equal(promptSections[0].name, 'dsh-ones:assess-fields')
@@ -1297,5 +1305,15 @@ const pendingRedirect = new URL(pendingAuth.body.authorizationUrl).searchParams.
 assert.equal((await request('mcp/logout', { siteId: mcpSiteInfo.id })).status, 200)
 await assert.rejects(httpGet(pendingRedirect), { code: 'ECONNREFUSED' })
 assert.equal(store.has(mcpKey), false)
+// A Cordis restart must release the old callback socket and all contributions.
+const beforeRestart = await request('mcp/start', { siteId: mcpSiteInfo.id })
+const callback = new URL(beforeRestart.body.authorizationUrl).searchParams.get('redirect_uri')
+unload()
+await assert.rejects(httpGet(callback), { code: 'ECONNREFUSED' })
+load()
+assert.deepEqual(new Set(routes.keys()), new Set(Object.values(PATHS)))
+assert.deepEqual(promptSections.map(section => section.name), ['dsh-ones:assess-fields'])
+assert.equal((await request('status')).status, 200)
+unload()
 await rm(testHome, { recursive: true, force: true })
 console.log('ALL HOST CHECKS PASSED')
